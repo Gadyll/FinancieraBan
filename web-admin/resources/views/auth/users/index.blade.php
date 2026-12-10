@@ -78,6 +78,10 @@
   </div>
 </div>
 
+@if(!empty($error))
+  <div class="alert alert-danger" style="margin-bottom:1rem;">{{ $error }}</div>
+@endif
+
 <div class="row g-3">
   <div class="col-12">
     <div class="card" style="overflow:hidden;">
@@ -148,7 +152,7 @@
                           </form>
 
                           {{-- Reset Password --}}
-                          <button class="meatball-item" type="button" onclick="openResetDrawer({{ $u['id'] }}, '{{ $u['username'] ?? '' }}')">
+                          <button class="meatball-item" type="button" onclick='openResetDrawer({{ (int)$u["id"] }}, @json($u["username"] ?? ""))'>
                             <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                               <path stroke-linecap="round" d="M15 7a2 2 0 012 2m-2 4a2 2 0 012 2m3-3a3 3 0 11-6 0 3 3 0 016 0zm-7 0H3"/>
                             </svg>

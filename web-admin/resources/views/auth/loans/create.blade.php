@@ -68,6 +68,83 @@
     background: #fafcff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' viewBox='0 0 24 24' stroke='%236b7280' stroke-width='3'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E") right 12px center no-repeat;
     padding-right: 2.5rem;
 }
+
+/* ── Buscador predictivo de clientes ── */
+.pred-search-box {
+    position: relative;
+}
+.pred-dropdown {
+    display: none;
+    position: absolute;
+    width: 100%;
+    top: calc(100% + 6px);
+    left: 0;
+    max-height: 320px;
+    overflow-y: auto;
+    background: #ffffff;
+    border: 1.5px solid rgba(26,111,207,.28);
+    border-radius: 12px;
+    z-index: 150;
+    box-shadow: 0 14px 36px rgba(13,27,46,.18);
+}
+.pred-dropdown-head {
+    position: sticky;
+    top: 0;
+    background: #f4f8ff;
+    padding: .45rem .85rem;
+    font-size: .73rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--blue);
+    border-bottom: 1px solid rgba(26,111,207,.12);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 2;
+}
+.pred-item {
+    padding: .65rem .85rem;
+    cursor: pointer;
+    border-bottom: 1px solid rgba(26,111,207,.07);
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    transition: background .12s ease;
+    background: #ffffff;
+}
+.pred-item:last-child { border-bottom: 0; }
+.pred-item:hover,
+.pred-item.is-active {
+    background: rgba(26,111,207,.08);
+}
+.pred-hl {
+    background: rgba(255, 213, 79, 0.48);
+    color: #0d1b2e;
+    font-weight: 800;
+    border-radius: 3px;
+    padding: 0 2px;
+}
+.pred-not-found {
+    padding: 1.15rem 1rem;
+    text-align: center;
+    background: #fff8f8;
+}
+.pred-unregistered-banner {
+    display: none;
+    margin-top: .55rem;
+    padding: .7rem .9rem;
+    border-radius: 10px;
+    background: rgba(224,58,58,.07);
+    border: 1.5px solid rgba(224,58,58,.30);
+    color: #b01c1c;
+    font-size: .84rem;
+    font-weight: 600;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    flex-wrap: wrap;
+}
 </style>
 @endpush
 
@@ -105,66 +182,79 @@
             </div>
             <div class="card-body">
 
-                {{-- Cliente Select Oculto --}}
-                <select id="client_id" name="client_id" required style="display:none;">
-                    <option value="">— Selecciona el cliente —</option>
-                    @foreach($clients as $c)
-                        @php
-                            $cname = $c['full_name'] ?? '';
-                            $cnum = $c['client_number'] ?? '#'.$c['id'];
-                            $cphone = $c['phone'] ?? '';
-                            $occ = $c['occupation'] ?? '';
-                        @endphp
-                        <option value="{{ $c['id'] }}" 
-                            data-name="{{ $cname }}" 
-                            data-num="{{ $cnum }}" 
-                            data-phone="{{ $cphone }}" 
-                            data-occ="{{ $occ }}"
-                            {{ (old('client_id', $selectedClientId) == $c['id']) ? 'selected' : '' }}>
-                            {{ $cname }} — {{ $cnum }}
-                        </option>
-                    @endforeach
-                </select>
+                {{-- Input oculto del cliente seleccionado --}}
+                <input type="hidden" id="client_id" name="client_id" value="{{ old('client_id', $selectedClientId) }}">
 
-                {{-- Buscador de Cliente Interactivo --}}
+                {{-- Buscador Predictivo de Cliente en Tiempo Real --}}
                 <div class="field" style="position: relative; margin-bottom:1.5rem;">
-                    <label class="field-label field-required">Cliente a asignar</label>
+                    <label class="field-label field-required" for="clientSearchInput">Cliente a asignar</label>
 
-                    {{-- Tarjeta de cliente seleccionado (Visible si hay un cliente) --}}
-                    <div id="clientSelectedCard" style="display: {{ old('client_id', $selectedClientId) ? 'flex' : 'none' }}; align-items:center; justify-content:space-between; background:var(--bg-1); border:2px solid var(--blue); border-radius:8px; padding:.85rem 1rem; cursor:default; box-shadow: 0 4px 15px rgba(0,184,217,0.1);">
-                        <div style="display:flex; align-items:center; gap:1rem;">
-                            <div style="width:42px; height:42px; background:rgba(0,184,217,0.15); color:var(--blue); border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                                </svg>
+                    {{-- Tarjeta de cliente seleccionado --}}
+                    <div id="clientSelectedCard" style="display: none; align-items:center; justify-content:space-between; background:#f4f9ff; border:2px solid var(--blue); border-radius:10px; padding:.85rem 1rem; box-shadow: 0 4px 14px rgba(26,111,207,0.10);">
+                        <div style="display:flex; align-items:center; gap:.85rem; min-width:0;">
+                            <div style="width:42px; height:42px; background:rgba(26,111,207,0.14); color:var(--blue); border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-weight:900;" id="selClientAvatar">
+                                C
                             </div>
-                            <div style="flex:1; overflow:hidden;">
-                                <div id="selClientName" style="font-weight:800; color:var(--text); font-size:1.05rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Cliente</div>
-                                <div style="display:flex; align-items:center; gap:.5rem; margin-top:.2rem; font-size:.8rem; color:var(--text-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                                    <span class="badge badge-gray" id="selClientNum" style="padding:.1rem .4rem;">#</span>
-                                    <span id="selClientPhone">📞</span>
+                            <div style="flex:1; min-width:0;">
+                                <div id="selClientName" style="font-weight:800; color:var(--text); font-size:1.02rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Cliente</div>
+                                <div style="display:flex; align-items:center; gap:.5rem; margin-top:.2rem; font-size:.81rem; color:var(--text-2); flex-wrap:wrap;">
+                                    <span class="badge badge-blue" id="selClientNum" style="padding:.12rem .5rem;">#</span>
+                                    <span id="selClientPhone"></span>
+                                    <span id="selClientStatusBadge"></span>
                                 </div>
                             </div>
                         </div>
-                        <button type="button" class="btn btn-ghost btn-sm" onclick="clearClientSelection()" style="color:var(--text-2); padding:.35rem .6rem; flex-shrink:0;">
-                            Cambiar <span style="font-size:1.1rem; margin-left:.25rem;">×</span>
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="clearClientSelection()" style="flex-shrink:0;">
+                            Cambiar ×
                         </button>
                     </div>
 
-                    {{-- Buscador (Visible si NO hay cliente seleccionado) --}}
-                    <div id="clientSearchWrapper" style="display: {{ old('client_id', $selectedClientId) ? 'none' : 'block' }}; position:relative;">
-                        <svg class="field-icon" style="position:absolute; left:.9rem; top:50%; transform:translateY(-50%); width:20px; height:20px; color:var(--text-3); pointer-events:none;" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    {{-- Buscador predictivo letra por letra --}}
+                    <div id="clientSearchWrapper" class="pred-search-box">
+                        <svg style="position:absolute; left:.9rem; top:50%; transform:translateY(-50%); width:18px; height:18px; color:var(--muted); pointer-events:none;" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                         </svg>
-                        <input type="text" class="field-input" id="clientSearchInput" placeholder="🔍 Buscar por nombre, N° de cliente o teléfono..." style="padding-left: 2.75rem; background: var(--bg-1);" autocomplete="off">
-                        
-                        {{-- Dropdown de resultados --}}
-                        <div id="clientDropdown" style="display:none; position:absolute; width:100%; top:100%; left:0; margin-top:.4rem; max-height:280px; overflow-y:auto; background:var(--bg-surface); border:1px solid var(--border); border-radius:8px; z-index:100; box-shadow:0 8px 30px rgba(0,0,0,0.6);">
-                            <div id="clientDropdownList" style="display:flex; flex-direction:column; padding:.35rem;">
-                                <!-- Resultados JS -->
+                        <input type="text"
+                               class="field-input @error('client_id') is-invalid @enderror"
+                               id="clientSearchInput"
+                               placeholder="Escribe letra por letra el nombre, N° de cliente o teléfono..."
+                               style="padding-left: 2.65rem; padding-right: 2.3rem; background: #ffffff;"
+                               autocomplete="off"
+                               spellcheck="false">
+                        <button type="button" id="clientSearchClearBtn"
+                                onclick="resetSearchInput()"
+                                title="Limpiar búsqueda"
+                                style="display:none; position:absolute; right:.65rem; top:50%; transform:translateY(-50%); border:0; background:transparent; color:var(--muted); font-size:1.15rem; cursor:pointer; padding:.2rem .35rem; line-height:1;">
+                            &times;
+                        </button>
+
+                        {{-- Lista desplegable en tiempo real --}}
+                        <div id="clientDropdown" class="pred-dropdown" role="listbox">
+                            <div class="pred-dropdown-head" id="clientDropdownHead">
+                                <span id="clientDropdownCount">Clientes registrados</span>
+                                <span style="font-weight:600; text-transform:none; color:var(--muted); font-size:.72rem;">↑↓ navegar · Enter elegir</span>
                             </div>
+                            <div id="clientDropdownList"></div>
                         </div>
                     </div>
+
+                    {{-- Notificación clara cuando el cliente buscado NO está registrado --}}
+                    <div id="unregisteredNotice" class="pred-unregistered-banner" role="alert">
+                        <div style="display:flex; align-items:center; gap:.55rem;">
+                            <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#e03a3a" stroke-width="2.3" style="flex-shrink:0;">
+                                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                            </svg>
+                            <span id="unregisteredNoticeText">Esta persona no está registrada en el sistema.</span>
+                        </div>
+                        <a href="{{ route('clients.index', ['open_register' => 1]) }}" class="btn btn-ghost btn-sm" style="border-color:rgba(224,58,58,.35); color:#b01c1c; background:#fff;">
+                            + Registrar cliente
+                        </a>
+                    </div>
+
+                    @error('client_id')
+                        <div class="field-error-msg">{{ $message }}</div>
+                    @enderror
+                    <div id="clientFieldError" class="field-error-msg" style="display:none;"></div>
                 </div>
 
                 <div class="section-title" style="margin-top:1.5rem;">
@@ -289,7 +379,7 @@
                     <div class="field">
                         <label class="field-label field-required">Fecha de entrega del dinero</label>
                         <input class="field-input" id="startDate" name="start_date"
-                               type="date" value="{{ old('start_date') }}" required>
+                               type="date" value="{{ old('start_date', date('Y-m-d')) }}" required>
                         <div class="field-hint">A partir de esta fecha corren los pagos</div>
                     </div>
                 </div>
@@ -303,7 +393,7 @@
                         Cuota de cobro manual (opcional)
                     </label>
                     <input class="field-input" id="payOverride" name="payment_amount_override"
-                           type="number" min="0" step="1"
+                           type="number" min="0.01" step="0.01"
                            placeholder="Dejar vacío = usar cuota calculada automáticamente"
                            value="{{ old('payment_amount_override') }}">
                     <div class="field-hint" style="margin-top:.35rem;">
@@ -577,134 +667,413 @@
     }
 
     // ==========================================
-    // CLIENT SEARCH DROPDOWN LOGIC
+    // BUSCADOR PREDICTIVO EN TIEMPO REAL (LETRA POR LETRA + SIMILITUD)
     // ==========================================
-    var clientSelect      = document.getElementById('client_id');
-    var clientSearchWrap  = document.getElementById('clientSearchWrapper');
-    var clientSearchInput = document.getElementById('clientSearchInput');
-    var clientDropdown    = document.getElementById('clientDropdown');
-    var clientList        = document.getElementById('clientDropdownList');
-    
-    var clientCard        = document.getElementById('clientSelectedCard');
-    var selClientName     = document.getElementById('selClientName');
-    var selClientNum      = document.getElementById('selClientNum');
-    var selClientPhone    = document.getElementById('selClientPhone');
+    var rawClients = @json($clients ?? []);
+    var registerClientUrl = @json(route('clients.index', ['open_register' => 1]));
 
-    var allClients = [];
-    if (clientSelect) {
-        var options = clientSelect.querySelectorAll('option');
-        for (var i=1; i<options.length; i++) {
-            var opt = options[i];
-            allClients.push({
-                val: opt.value,
-                name: opt.getAttribute('data-name') || '',
-                num: opt.getAttribute('data-num') || '',
-                phone: opt.getAttribute('data-phone') || '',
-                occ: opt.getAttribute('data-occ') || '',
-                label: opt.textContent.trim()
-            });
-        }
+    var clientHiddenInput  = document.getElementById('client_id');
+    var clientSearchWrap   = document.getElementById('clientSearchWrapper');
+    var clientSearchInput  = document.getElementById('clientSearchInput');
+    var clientClearBtn     = document.getElementById('clientSearchClearBtn');
+    var clientDropdown     = document.getElementById('clientDropdown');
+    var clientDropdownCnt  = document.getElementById('clientDropdownCount');
+    var clientList         = document.getElementById('clientDropdownList');
+    var unregisteredNotice = document.getElementById('unregisteredNotice');
+    var unregisteredText   = document.getElementById('unregisteredNoticeText');
+    var clientFieldError   = document.getElementById('clientFieldError');
+
+    var clientCard         = document.getElementById('clientSelectedCard');
+    var selClientAvatar    = document.getElementById('selClientAvatar');
+    var selClientName      = document.getElementById('selClientName');
+    var selClientNum       = document.getElementById('selClientNum');
+    var selClientPhone     = document.getElementById('selClientPhone');
+    var selClientStatus    = document.getElementById('selClientStatusBadge');
+    var loanForm           = document.getElementById('loanForm');
+
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
-    function removeAccents(str) {
-        return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    function normalizeText(str) {
+        return String(str || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .trim();
     }
 
-    function renderClientDropdown(query) {
-        var q = removeAccents(query.toLowerCase().trim());
-        clientList.innerHTML = '';
-        var matches = 0;
-        
-        for (var i=0; i<allClients.length; i++) {
-            var c = allClients[i];
-            var matchText = removeAccents(c.name + ' ' + c.num + ' ' + c.phone + ' ' + c.occ).toLowerCase();
-            if (!q || matchText.includes(q)) {
-                matches++;
-                var item = document.createElement('div');
-                item.className = 'client-dd-item';
-                item.style.cssText = 'padding:.6rem .8rem; cursor:pointer; border-radius:6px; margin-bottom:.15rem; display:flex; align-items:center; gap:.75rem; transition:background .15s;';
-                
-                var phoneHtml = c.phone ? '<span style="margin-right:.5rem;">📞 ' + c.phone + '</span>' : '';
-                var occHtml = c.occ ? '<span>💼 ' + c.occ + '</span>' : '';
-                
-                item.innerHTML = `
-                    <div style="width:34px; height:34px; background:rgba(0,184,217,0.1); color:var(--blue); border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                        <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                        </svg>
-                    </div>
-                    <div style="flex:1; overflow:hidden;">
-                        <div style="font-weight:700; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${c.name}</div>
-                        <div style="font-size:.75rem; color:var(--text-2); display:flex; align-items:center; gap:.4rem; margin-top:.15rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                            <span class="badge badge-gray" style="padding:0 .25rem; font-size:.65rem;">${c.num}</span>
-                            ${phoneHtml}${occHtml}
-                        </div>
-                    </div>
-                `;
-                
-                item.addEventListener('mouseenter', function() { this.style.background = 'var(--bg-2)'; });
-                item.addEventListener('mouseleave', function() { this.style.background = 'transparent'; });
-                
-                // Closure
-                (function(client){
-                    item.addEventListener('click', function(e){
-                        e.stopPropagation();
-                        selectClient(client.val, client.name, client.num, client.phone);
-                    });
-                })(c);
-                
-                clientList.appendChild(item);
+    var allClients = (Array.isArray(rawClients) ? rawClients : []).map(function(c) {
+        var name  = String(c.full_name || '');
+        var num   = String(c.client_number || ('#' + c.id));
+        var phone = String(c.phone || '');
+        var occ   = String(c.occupation || '');
+        var hasActive = Boolean(c.has_active_loan || (c.loan_status && c.loan_status !== 'SIN_PRESTAMO'));
+        return {
+            val: String(c.id),
+            name: name,
+            num: num,
+            phone: phone,
+            occ: occ,
+            hasActive: hasActive,
+            nName: normalizeText(name),
+            nNum: normalizeText(num),
+            nPhone: normalizeText(phone),
+            nOcc: normalizeText(occ),
+            words: normalizeText(name).split(/\s+/).filter(Boolean)
+        };
+    });
+
+    // Distancia Levenshtein acotada para tolerar errores tipográficos leves (similitud)
+    function editDistance(a, b) {
+        if (Math.abs(a.length - b.length) > 2) return 99;
+        var dp = [];
+        for (var i = 0; i <= a.length; i++) {
+            dp[i] = [i];
+            for (var j = 1; j <= b.length; j++) {
+                dp[i][j] = i === 0 ? j : 0;
             }
         }
-        
-        if (matches === 0) {
-            clientList.innerHTML = '<div style="padding:1rem; text-align:center; color:var(--text-3); font-size:.85rem; font-style:italic;">No se encontraron clientes que coincidan.</div>';
+        for (var i2 = 1; i2 <= a.length; i2++) {
+            for (var j2 = 1; j2 <= b.length; j2++) {
+                var cost = a[i2 - 1] === b[j2 - 1] ? 0 : 1;
+                dp[i2][j2] = Math.min(
+                    dp[i2 - 1][j2] + 1,
+                    dp[i2][j2 - 1] + 1,
+                    dp[i2 - 1][j2 - 1] + cost
+                );
+            }
+        }
+        return dp[a.length][b.length];
+    }
+
+    function scoreClient(c, rawQuery) {
+        var q = normalizeText(rawQuery);
+        if (!q) return { score: 1, fuzzy: false };
+
+        // Coincidencia directa (prefijo de nombre completo, prefijo de apellido/palabra, N° cliente o teléfono)
+        if (c.nName.indexOf(q) === 0 || c.nNum.indexOf(q) === 0) return { score: 100, fuzzy: false };
+        for (var w = 0; w < c.words.length; w++) {
+            if (c.words[w].indexOf(q) === 0) return { score: 90, fuzzy: false };
+        }
+        if (c.nPhone.indexOf(q) === 0) return { score: 85, fuzzy: false };
+        if (c.nName.indexOf(q) !== -1 || c.nNum.indexOf(q) !== -1 || c.nPhone.indexOf(q) !== -1) {
+            return { score: 75, fuzzy: false };
+        }
+
+        // Búsqueda multi-palabra (ej. "ana 0001" o "maria lopez")
+        var tokens = q.split(/\s+/).filter(Boolean);
+        var haystack = c.nName + ' ' + c.nNum + ' ' + c.nPhone + ' ' + c.nOcc;
+        if (tokens.length > 1) {
+            var allHit = tokens.every(function(tk) { return haystack.indexOf(tk) !== -1; });
+            if (allHit) return { score: 70, fuzzy: false };
+        }
+
+        if (c.nOcc.indexOf(q) !== -1) return { score: 60, fuzzy: false };
+
+        // Similitud tolerante a errores de escritura (cuando escribe >= 3 letras)
+        if (q.length >= 3) {
+            for (var k = 0; k < c.words.length; k++) {
+                var word = c.words[k];
+                var slice = word.slice(0, Math.min(word.length, q.length + 1));
+                var maxDist = q.length >= 5 ? 2 : 1;
+                if (slice.length >= 3 && editDistance(q, slice) <= maxDist) {
+                    return { score: 40, fuzzy: true };
+                }
+            }
+        }
+
+        return { score: 0, fuzzy: false };
+    }
+
+    // Resalta las letras coincidentes conservando acentos originales y escapando HTML
+    function highlightMatch(originalStr, rawQuery) {
+        var str = String(originalStr || '');
+        var q = normalizeText(rawQuery);
+        if (!q || !str) return escapeHtml(str);
+
+        var normChars = [];
+        var mapIdx = [];
+        for (var i = 0; i < str.length; i++) {
+            var nch = str[i].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+            for (var m = 0; m < nch.length; m++) {
+                normChars.push(nch[m]);
+                mapIdx.push(i);
+            }
+        }
+        var normFull = normChars.join('');
+        var tokens = q.split(/\s+/).filter(Boolean);
+        var firstTk = tokens[0] || q;
+        var pos = normFull.indexOf(firstTk);
+        if (pos === -1) return escapeHtml(str);
+
+        var startOrig = mapIdx[pos];
+        var endOrig = mapIdx[Math.min(normFull.length - 1, pos + firstTk.length - 1)] + 1;
+
+        return escapeHtml(str.slice(0, startOrig))
+            + '<mark class="pred-hl">' + escapeHtml(str.slice(startOrig, endOrig)) + '</mark>'
+            + escapeHtml(str.slice(endOrig));
+    }
+
+    var activeIdx = -1;
+    var currentMatches = [];
+    var lastNotifiedQuery = '';
+
+    function setClientError(msg) {
+        if (!clientFieldError) return;
+        if (msg) {
+            clientSearchInput.classList.add('is-invalid');
+            clientFieldError.textContent = msg;
+            clientFieldError.style.display = 'flex';
+        } else {
+            clientSearchInput.classList.remove('is-invalid');
+            clientFieldError.textContent = '';
+            clientFieldError.style.display = 'none';
         }
     }
 
-    function selectClient(id, name, num, phone) {
-        if(clientSelect) clientSelect.value = id;
+    function updateActiveHighlight() {
+        var items = clientList.querySelectorAll('.pred-item');
+        items.forEach(function(el, idx) {
+            if (idx === activeIdx) {
+                el.classList.add('is-active');
+                el.scrollIntoView({ block: 'nearest' });
+            } else {
+                el.classList.remove('is-active');
+            }
+        });
+    }
+
+    function renderClientDropdown(query, notifyIfEmpty) {
+        var trimmed = String(query || '').trim();
+        if (clientClearBtn) {
+            clientClearBtn.style.display = trimmed.length > 0 ? 'block' : 'none';
+        }
+
+        var scored = [];
+        for (var i = 0; i < allClients.length; i++) {
+            var c = allClients[i];
+            var res = scoreClient(c, trimmed);
+            if (res.score > 0) {
+                scored.push({ client: c, score: res.score, fuzzy: res.fuzzy });
+            }
+        }
+        scored.sort(function(a, b) {
+            if (b.score !== a.score) return b.score - a.score;
+            return a.client.name.localeCompare(b.client.name);
+        });
+
+        currentMatches = scored;
+        activeIdx = scored.length > 0 ? 0 : -1;
+        clientList.innerHTML = '';
+
+        if (scored.length > 0) {
+            if (unregisteredNotice) unregisteredNotice.style.display = 'none';
+            clientDropdownCnt.textContent = trimmed
+                ? (scored.length + ' coincidencia(s) para "' + trimmed + '"')
+                : ('Clientes disponibles (' + scored.length + ')');
+
+            scored.forEach(function(entry, idx) {
+                var cl = entry.client;
+                var item = document.createElement('div');
+                item.className = 'pred-item' + (idx === 0 && trimmed ? ' is-active' : '');
+                item.setAttribute('role', 'option');
+
+                var initial = escapeHtml((cl.name.charAt(0) || 'C').toUpperCase());
+                var phoneHtml = cl.phone
+                    ? '<span style="margin-right:.45rem;">📞 ' + highlightMatch(cl.phone, trimmed) + '</span>'
+                    : '';
+                var occHtml = cl.occ
+                    ? '<span>💼 ' + escapeHtml(cl.occ) + '</span>'
+                    : '';
+                var fuzzyBadge = entry.fuzzy
+                    ? '<span class="badge badge-orange" style="font-size:.66rem;padding:1px 6px;">Similar</span>'
+                    : '';
+                var statusBadge = cl.hasActive
+                    ? '<span class="badge badge-orange" style="font-size:.66rem;padding:1px 7px;">Préstamo activo</span>'
+                    : '<span class="badge badge-teal" style="font-size:.66rem;padding:1px 7px;">Disponible</span>';
+
+                item.innerHTML =
+                    '<div style="width:36px;height:36px;background:rgba(26,111,207,.10);color:var(--blue);border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;font-weight:800;font-size:.9rem;">' + initial + '</div>' +
+                    '<div style="flex:1;min-width:0;">' +
+                        '<div style="display:flex;align-items:center;justify-content:space-between;gap:.4rem;">' +
+                            '<div style="font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + highlightMatch(cl.name, trimmed) + '</div>' +
+                            '<div style="display:flex;gap:.3rem;flex-shrink:0;">' + fuzzyBadge + statusBadge + '</div>' +
+                        '</div>' +
+                        '<div style="font-size:.77rem;color:var(--text-2);display:flex;align-items:center;gap:.45rem;margin-top:.18rem;flex-wrap:wrap;">' +
+                            '<span class="badge badge-gray" style="padding:1px 6px;font-size:.70rem;">' + highlightMatch(cl.num, trimmed) + '</span>' +
+                            phoneHtml + occHtml +
+                        '</div>' +
+                    '</div>';
+
+                item.addEventListener('mouseenter', function() {
+                    activeIdx = idx;
+                    updateActiveHighlight();
+                });
+                item.addEventListener('mousedown', function(e) {
+                    // mousedown evita que el blur cierre la lista antes del click
+                    e.preventDefault();
+                    selectClient(cl);
+                });
+
+                clientList.appendChild(item);
+            });
+        } else {
+            clientDropdownCnt.textContent = '0 coincidencias';
+
+            var emptyDiv = document.createElement('div');
+            emptyDiv.className = 'pred-not-found';
+            emptyDiv.innerHTML =
+                '<div style="font-weight:800;color:#c92020;font-size:.93rem;margin-bottom:.25rem;">⚠ Cliente no registrado en el sistema</div>' +
+                '<div style="font-size:.82rem;color:var(--text-2);margin-bottom:.75rem;">No existe ninguna persona registrada que coincida con <strong>"' + escapeHtml(trimmed) + '"</strong>.</div>' +
+                '<a href="' + escapeHtml(registerClientUrl) + '" class="btn btn-primary btn-sm">+ Registrar nuevo cliente</a>';
+            clientList.appendChild(emptyDiv);
+
+            if (trimmed.length > 0 && unregisteredNotice && unregisteredText) {
+                unregisteredText.textContent = 'La persona "' + trimmed + '" no está registrada en el sistema.';
+                unregisteredNotice.style.display = 'flex';
+
+                if (notifyIfEmpty && lastNotifiedQuery !== trimmed.toLowerCase()) {
+                    lastNotifiedQuery = trimmed.toLowerCase();
+                    if (typeof showToast === 'function') {
+                        showToast('"' + trimmed + '" no está registrado como cliente.', 'warning');
+                    }
+                }
+            }
+        }
+    }
+
+    function selectClient(cl) {
+        if (clientHiddenInput) clientHiddenInput.value = cl.val;
         clientSearchInput.value = '';
+        if (clientClearBtn) clientClearBtn.style.display = 'none';
         clientDropdown.style.display = 'none';
-        
-        selClientName.textContent = name;
-        selClientNum.textContent = num;
-        selClientPhone.textContent = phone ? '📞 ' + phone : '';
-        
+        if (unregisteredNotice) unregisteredNotice.style.display = 'none';
+        setClientError('');
+
+        if (selClientAvatar) selClientAvatar.textContent = (cl.name.charAt(0) || 'C').toUpperCase();
+        selClientName.textContent = cl.name;
+        selClientNum.textContent = cl.num;
+        selClientPhone.textContent = cl.phone ? ('📞 ' + cl.phone) : '';
+        if (selClientStatus) {
+            selClientStatus.innerHTML = cl.hasActive
+                ? '<span class="badge badge-orange" style="font-size:.70rem;">Con préstamo activo</span>'
+                : '<span class="badge badge-teal" style="font-size:.70rem;">Sin préstamo activo</span>';
+        }
+
         clientSearchWrap.style.display = 'none';
         clientCard.style.display = 'flex';
     }
 
+    window.resetSearchInput = function() {
+        clientSearchInput.value = '';
+        if (clientClearBtn) clientClearBtn.style.display = 'none';
+        if (unregisteredNotice) unregisteredNotice.style.display = 'none';
+        setClientError('');
+        clientSearchInput.focus();
+        clientDropdown.style.display = 'block';
+        renderClientDropdown('', false);
+    };
+
     window.clearClientSelection = function() {
-        if(clientSelect) clientSelect.value = '';
+        if (clientHiddenInput) clientHiddenInput.value = '';
         clientCard.style.display = 'none';
         clientSearchWrap.style.display = 'block';
         clientSearchInput.value = '';
+        if (clientClearBtn) clientClearBtn.style.display = 'none';
+        if (unregisteredNotice) unregisteredNotice.style.display = 'none';
+        setClientError('');
         clientSearchInput.focus();
-        renderClientDropdown('');
+        clientDropdown.style.display = 'block';
+        renderClientDropdown('', false);
     };
 
     if (clientSearchInput) {
-        clientSearchInput.addEventListener('focus', function(){
+        clientSearchInput.addEventListener('focus', function() {
             clientDropdown.style.display = 'block';
-            renderClientDropdown(this.value);
+            renderClientDropdown(this.value, false);
         });
-        clientSearchInput.addEventListener('input', function(){
+
+        clientSearchInput.addEventListener('input', function() {
+            setClientError('');
             clientDropdown.style.display = 'block';
-            renderClientDropdown(this.value);
+            renderClientDropdown(this.value, false);
         });
-        document.addEventListener('click', function(e){
-            if(!clientSearchWrap.contains(e.target)) {
+
+        clientSearchInput.addEventListener('keydown', function(e) {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                clientDropdown.style.display = 'block';
+                if (currentMatches.length > 0) {
+                    activeIdx = (activeIdx + 1) % currentMatches.length;
+                    updateActiveHighlight();
+                }
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (currentMatches.length > 0) {
+                    activeIdx = (activeIdx - 1 + currentMatches.length) % currentMatches.length;
+                    updateActiveHighlight();
+                }
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (currentMatches.length > 0 && activeIdx >= 0 && currentMatches[activeIdx]) {
+                    selectClient(currentMatches[activeIdx].client);
+                } else {
+                    renderClientDropdown(this.value, true);
+                    setClientError('La persona buscada no está registrada en el sistema.');
+                }
+            } else if (e.key === 'Escape') {
                 clientDropdown.style.display = 'none';
+            }
+        });
+
+        document.addEventListener('click', function(e) {
+            if (!clientSearchWrap.contains(e.target)) {
+                clientDropdown.style.display = 'none';
+                var typed = clientSearchInput.value.trim();
+                if (typed && (!clientHiddenInput || !clientHiddenInput.value) && currentMatches.length === 0) {
+                    renderClientDropdown(typed, true);
+                }
             }
         });
     }
 
-    // Si hay valor pre-seleccionado
-    if (clientSelect && clientSelect.value) {
-        var preSel = allClients.find(function(c){ return c.val == clientSelect.value; });
-        if(preSel) {
-            selectClient(preSel.val, preSel.name, preSel.num, preSel.phone);
+    if (loanForm) {
+        loanForm.addEventListener('submit', function(e) {
+            if (!clientHiddenInput || !clientHiddenInput.value) {
+                e.preventDefault();
+                clientCard.style.display = 'none';
+                clientSearchWrap.style.display = 'block';
+                var typed = (clientSearchInput ? clientSearchInput.value : '').trim();
+                var msg = (typed && currentMatches.length === 0)
+                    ? ('La persona "' + typed + '" no está registrada en el sistema. Regístrala primero como cliente.')
+                    : 'Selecciona un cliente de la lista desplegable antes de crear el préstamo.';
+                setClientError(msg);
+                if (typeof showToast === 'function') {
+                    showToast(msg, 'danger');
+                }
+                if (clientSearchInput) {
+                    clientSearchInput.focus();
+                    clientSearchInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }
+        });
+    }
+
+    // Pre-selección si viene ?client_id= o old('client_id')
+    if (clientHiddenInput && clientHiddenInput.value) {
+        var preSel = allClients.find(function(c) { return c.val === String(clientHiddenInput.value); });
+        if (preSel) {
+            selectClient(preSel);
+        } else {
+            clientHiddenInput.value = '';
+            clientCard.style.display = 'none';
+            clientSearchWrap.style.display = 'block';
         }
     }
 

@@ -1,15 +1,22 @@
 import os
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_current_user
+from app.core.dependencies import ensure_client_access, get_current_user
 from app.database.session import get_db
-from app.models.client_assignment import ClientAssignment
+from app.models.client import Client
 from app.models.loan import Loan
-from app.models.ticket import Ticket
+from app.models.loan_surcharge import LoanSurcharge
 from app.models.payment import Payment
-from app.models.user import User, UserRole
-from app.schemas.payment import PaymentCreate, PaymentOut, TicketOut, PaymentWithTicketOut, PaymentListItem
+from app.models.ticket import Ticket
+from app.models.user import User
+from app.schemas.payment import (
+    PaymentCreate,
+    PaymentListItem,
+    PaymentOut,
+    PaymentWithTicketOut,
+    TicketOut,
+)
 from app.services.payment_service import create_payment_ticket_pdf
 
 router = APIRouter(prefix="/payments")
@@ -22,29 +29,13 @@ def create_payment(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Crear pago (abono) + ticket + PDF.
-    ✅ Permite SOBRANTE: aplica a múltiples cuotas en orden.
-    ADMIN: cobra a cualquiera.
-    USER: solo a clientes asignados.
-    """
     loan = db.query(Loan).filter(Loan.id == data.loan_id).first()
     if not loan:
-        raise HTTPException(status_code=404, detail="Préstamo no encontrado")
+        raise HTTPException(status_code=404, detail="Préstamo no encontrado.")
 
-    if current_user.role != UserRole.ADMIN:
-        allowed = (
-            db.query(ClientAssignment)
-            .filter(ClientAssignment.client_id == loan.client_id)
-            .filter(ClientAssignment.user_id == current_user.id)
-            .filter(ClientAssignment.is_active == True)  # noqa
-            .first()
-        )
-        if not allowed:
-            raise HTTPException(status_code=403, detail="No tienes acceso para cobrar este préstamo")
+    ensure_client_access(db, current_user, loan.client_id)
 
-    base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    base_dir = os.path.dirname(base_dir)  # -> backend-api/
+    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
     try:
         payment, ticket, applied, pdf_url = create_payment_ticket_pdf(
@@ -78,51 +69,51 @@ def list_payments_by_loan(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Lista pagos por préstamo.
-    ADMIN: todos.
-    USER: solo si el préstamo es de un cliente asignado.
-    """
     loan = db.query(Loan).filter(Loan.id == loan_id).first()
     if not loan:
-        raise HTTPException(status_code=404, detail="Préstamo no encontrado")
+        raise HTTPException(status_code=404, detail="Préstamo no encontrado.")
 
-    if current_user.role != UserRole.ADMIN:
-        allowed = (
-            db.query(ClientAssignment)
-            .filter(ClientAssignment.client_id == loan.client_id)
-            .filter(ClientAssignment.user_id == current_user.id)
-            .filter(ClientAssignment.is_active == True)  # noqa
-            .first()
-        )
-        if not allowed:
-            raise HTTPException(status_code=403, detail="No tienes acceso a este préstamo")
+    ensure_client_access(db, current_user, loan.client_id)
 
-    rows = (
-        db.query(Payment, Ticket)
+    # Pagos del principal (excluye recargos aislados) ordenados cronológicamente para numerar 1..N
+    rows_asc = (
+        db.query(Payment, Ticket, User.username)
         .join(Ticket, Ticket.payment_id == Payment.id)
-        .filter(Payment.loan_id == loan_id)
-        .order_by(Payment.id.desc())
+        .outerjoin(User, User.id == Payment.user_id)
+        .outerjoin(LoanSurcharge, LoanSurcharge.payment_id == Payment.id)
+        .filter(
+            Payment.loan_id == loan_id,
+            LoanSurcharge.id.is_(None),
+        )
+        .order_by(Payment.id.asc())
         .all()
     )
 
     base = str(request.base_url).rstrip("/")
-    out = []
-    for p, t in rows:
-        out.append(
+    numbered = []
+    for idx, (p, t, collector_uname) in enumerate(rows_asc, start=1):
+        method_str = p.payment_method.value if hasattr(p.payment_method, "value") else str(p.payment_method or "CASH")
+        numbered.append(
             PaymentListItem(
                 id=p.id,
+                payment_number=idx,
                 loan_id=p.loan_id,
                 client_id=loan.client_id,
                 cycle_number=loan.cycle_number,
                 schedule_id=p.schedule_id,
                 amount_paid=p.amount_paid,
+                payment_method=method_str,
+                notes=p.notes,
+                collector_username=collector_uname,
                 paid_at=p.paid_at,
                 ticket_number=t.ticket_number,
-                pdf_url=f"{base}/static/tickets/{t.ticket_number}.pdf",
+                pdf_url=f"{base}/api/v1/tickets/{t.ticket_number}/pdf",
             )
         )
-    return out
+
+    # Retornar del más reciente al más antiguo manteniendo su payment_number real (1..N)
+    numbered.reverse()
+    return numbered
 
 
 @router.get("/by-client/{client_id}", response_model=list[PaymentListItem])
@@ -132,45 +123,50 @@ def list_payments_by_client(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Lista pagos por cliente (todas sus operaciones).
-    ADMIN: todos.
-    USER: solo si el cliente está asignado.
-    """
-    if current_user.role != UserRole.ADMIN:
-        allowed = (
-            db.query(ClientAssignment)
-            .filter(ClientAssignment.client_id == client_id)
-            .filter(ClientAssignment.user_id == current_user.id)
-            .filter(ClientAssignment.is_active == True)  # noqa
-            .first()
-        )
-        if not allowed:
-            raise HTTPException(status_code=403, detail="No tienes acceso a este cliente")
+    client = db.query(Client.id).filter(Client.id == client_id).first()
+    if not client:
+        raise HTTPException(status_code=404, detail="Cliente no encontrado.")
+
+    ensure_client_access(db, current_user, client_id)
 
     rows = (
-        db.query(Payment, Ticket, Loan)
+        db.query(Payment, Ticket, Loan, User.username)
         .join(Ticket, Ticket.payment_id == Payment.id)
         .join(Loan, Loan.id == Payment.loan_id)
-        .filter(Loan.client_id == client_id)
-        .order_by(Payment.id.desc())
+        .outerjoin(User, User.id == Payment.user_id)
+        .outerjoin(LoanSurcharge, LoanSurcharge.payment_id == Payment.id)
+        .filter(
+            Loan.client_id == client_id,
+            LoanSurcharge.id.is_(None),
+        )
+        .order_by(Payment.id.asc())
         .all()
     )
 
     base = str(request.base_url).rstrip("/")
-    out = []
-    for p, t, loan in rows:
+    per_loan_counter: dict[int, int] = {}
+    out: list[PaymentListItem] = []
+
+    for p, t, loan, collector_uname in rows:
+        per_loan_counter[loan.id] = per_loan_counter.get(loan.id, 0) + 1
+        method_str = p.payment_method.value if hasattr(p.payment_method, "value") else str(p.payment_method or "CASH")
         out.append(
             PaymentListItem(
                 id=p.id,
+                payment_number=per_loan_counter[loan.id],
                 loan_id=p.loan_id,
                 client_id=loan.client_id,
                 cycle_number=loan.cycle_number,
                 schedule_id=p.schedule_id,
                 amount_paid=p.amount_paid,
+                payment_method=method_str,
+                notes=p.notes,
+                collector_username=collector_uname,
                 paid_at=p.paid_at,
                 ticket_number=t.ticket_number,
-                pdf_url=f"{base}/static/tickets/{t.ticket_number}.pdf",
+                pdf_url=f"{base}/api/v1/tickets/{t.ticket_number}/pdf",
             )
         )
+
+    out.reverse()
     return out

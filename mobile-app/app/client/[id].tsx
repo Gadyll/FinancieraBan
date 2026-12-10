@@ -200,20 +200,26 @@ export default function ClientDetailScreen() {
               <View style={styles.statBox}>
                 <Text style={styles.statLabel}>CUOTA EXACTA</Text>
                 <Text style={styles.statValBlue}>
-                  ${activeLoan.payment_amount.toLocaleString('es-MX')}
+                  ${Number(activeLoan.payment_amount || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </Text>
                 <Text style={styles.statSub}>
-                  {activeLoan.frequency === 'WEEKLY' ? 'Semanal' : 'Quincenal'}
+                  {activeLoan.frequency === 'WEEKLY'
+                    ? 'Semanal'
+                    : activeLoan.frequency === 'BIWEEKLY'
+                    ? 'Quincenal'
+                    : activeLoan.frequency === 'MONTHLY'
+                    ? 'Mensual'
+                    : 'Anual'}
                 </Text>
               </View>
 
               <View style={styles.statBox}>
                 <Text style={styles.statLabel}>SALDO RESTANTE</Text>
                 <Text style={styles.statValDark}>
-                  ${activeSummary.remaining_balance.toLocaleString('es-MX')}
+                  ${Number(activeSummary.remaining_balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </Text>
                 <Text style={styles.statSub}>
-                  de ${activeLoan.total_amount.toLocaleString('es-MX')} total
+                  de ${Number(activeLoan.total_amount || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} total
                 </Text>
               </View>
             </View>
@@ -368,14 +374,20 @@ export default function ClientDetailScreen() {
               <View style={styles.ticketRow}>
                 <Text style={styles.ticketKey}>Monto Cobrado:</Text>
                 <Text style={styles.ticketValGreen}>
-                  ${successTicket?.amount_paid.toLocaleString('es-MX')}
+                  ${Number(successTicket?.payment?.amount_paid ?? 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </Text>
               </View>
 
               <View style={styles.ticketRow}>
                 <Text style={styles.ticketKey}>Método:</Text>
                 <Text style={styles.ticketVal}>
-                  {successTicket?.payment_method === 'CASH' ? 'Efectivo' : 'Transferencia'}
+                  {successTicket?.payment?.payment_method === 'CASH'
+                    ? 'Efectivo'
+                    : successTicket?.payment?.payment_method === 'TRANSFER'
+                    ? 'Transferencia'
+                    : successTicket?.payment?.payment_method === 'CARD'
+                    ? 'Tarjeta'
+                    : 'Otro'}
                 </Text>
               </View>
             </View>

@@ -3,10 +3,12 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class MyBankApi
 {
     private string $baseUrl;
+    private ?\GuzzleHttp\Client $guzzle = null;
 
     public function __construct(?string $baseUrl = null)
     {
@@ -17,42 +19,106 @@ class MyBankApi
         }
     }
 
+    private function sharedGuzzle(): \GuzzleHttp\Client
+    {
+        if ($this->guzzle === null) {
+            $curlOpts = [];
+            if (defined('CURLOPT_TCP_NODELAY')) {
+                $curlOpts[CURLOPT_TCP_NODELAY] = 1;
+            }
+            if (defined('CURLOPT_IPRESOLVE') && defined('CURL_IPRESOLVE_V4')) {
+                $curlOpts[CURLOPT_IPRESOLVE] = CURL_IPRESOLVE_V4;
+            }
+
+            $this->guzzle = new \GuzzleHttp\Client([
+                'timeout'         => 15,
+                'connect_timeout' => 4,
+                'http_errors'     => false,
+                'proxy'           => ['no' => ['127.0.0.1', 'localhost']],
+                'headers'         => [
+                    'Accept'     => 'application/json',
+                    'Connection' => 'keep-alive',
+                ],
+                'curl'            => $curlOpts,
+            ]);
+        }
+
+        return $this->guzzle;
+    }
+
     // =========================
-    // HELPERS
+    // CORE REQUEST & HELPERS
     // =========================
 
-    private function ok($response): array
+    private function send(callable $callback): array
     {
-        if ($response instanceof \Throwable) {
+        try {
+            $response = $callback();
+        } catch (\Throwable $e) {
+            Log::error('MyBankApi error de conexión: ' . $e->getMessage());
             return [
                 'ok' => false,
                 'status' => 503,
-                'data' => ['detail' => 'Error de conexión con el backend API: ' . $response->getMessage()],
+                'data' => [
+                    'detail' => 'No fue posible comunicarse con el servidor financiero. Verifica que el servicio API esté activo.',
+                ],
             ];
         }
 
         $data = $response->json();
-        if ($data === null) {
-            $raw = trim($response->body() ?? '');
-            $detail = (!empty($raw) && strlen($raw) < 250)
-                ? $raw
-                : 'Error de respuesta del servidor API (HTTP ' . $response->status() . ').';
+        if (!is_array($data)) {
+            $detail = 'Respuesta inesperada del servidor financiero (HTTP ' . $response->status() . ').';
             $data = ['detail' => $detail, 'error' => $detail];
         }
 
-        if ($response->failed()) {
-            return [
-                'ok' => false,
-                'status' => $response->status(),
-                'data' => $data,
-            ];
-        }
-
         return [
-            'ok' => true,
+            'ok' => !$response->failed(),
             'status' => $response->status(),
             'data' => $data,
         ];
+    }
+
+    private function client(?string $accessToken = null)
+    {
+        $req = Http::setClient($this->sharedGuzzle())->acceptJson();
+        if ($accessToken) {
+            $req = $req->withToken($accessToken);
+        }
+        return $req;
+    }
+
+    /**
+     * Extrae un mensaje de error limpio y legible para el usuario sin exponer JSON crudo.
+     */
+    public function errorMessage(array $res, string $fallback = 'No se pudo completar la operación.'): string
+    {
+        $data = $res['data'] ?? null;
+        if (!is_array($data)) {
+            return $fallback;
+        }
+
+        $detail = $data['detail'] ?? $data['error'] ?? $data['message'] ?? null;
+
+        if (is_array($detail)) {
+            $msgs = [];
+            foreach ($detail as $item) {
+                if (is_array($item) && !empty($item['msg'])) {
+                    $msgs[] = preg_replace('/^Value error,\s*/i', '', (string) $item['msg']);
+                } elseif (is_string($item)) {
+                    $msgs[] = $item;
+                }
+            }
+            if (!empty($msgs)) {
+                return implode(' ', $msgs);
+            }
+            return $fallback;
+        }
+
+        if (is_string($detail) && trim($detail) !== '') {
+            return trim($detail);
+        }
+
+        return $fallback;
     }
 
     public function jwtExp(string $jwt): ?int
@@ -63,11 +129,13 @@ class MyBankApi
                 return null;
             }
 
-            $payload = $parts[1];
-            $payload = strtr($payload, '-_', '+/');
+            $payload = strtr($parts[1], '-_', '+/');
             $payload .= str_repeat('=', (4 - strlen($payload) % 4) % 4);
 
-            $json = base64_decode($payload);
+            $json = base64_decode($payload, true);
+            if ($json === false) {
+                return null;
+            }
             $data = json_decode($json, true);
 
             if (!is_array($data) || !isset($data['exp'])) {
@@ -75,7 +143,7 @@ class MyBankApi
             }
 
             return (int) $data['exp'];
-        } catch (\Throwable $e) {
+        } catch (\Throwable) {
             return null;
         }
     }
@@ -86,74 +154,60 @@ class MyBankApi
 
     public function login(string $username, string $password): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->post($this->baseUrl . '/auth/web-login', [
-                'username' => $username,
-                'password' => $password,
-            ]);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client()->post($this->baseUrl . '/auth/web-login', [
+            'username' => $username,
+            'password' => $password,
+        ]));
     }
 
     public function refresh(string $refreshToken): array
     {
-        // ✅ El endpoint /auth/refresh espera el token en el BODY como JSON
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->post($this->baseUrl . '/auth/refresh', [
-                'refresh_token' => $refreshToken,
-            ]);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client()->post($this->baseUrl . '/auth/refresh', [
+            'refresh_token' => $refreshToken,
+        ]));
     }
 
     public function me(string $accessToken): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . '/auth/me');
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/auth/me'));
     }
 
     public function adminCheck(string $accessToken): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . '/auth/admin-check');
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/auth/admin-check'));
     }
 
     // =========================
     // REPORTS
     // =========================
 
+    public function dashboardReport(string $accessToken, string $date): array
+    {
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/reports/dashboard', [
+            'date' => $date,
+        ]));
+    }
+
     public function dailyReport(string $accessToken, string $date): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . '/reports/daily', [
-                'date' => $date,
-            ]);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/reports/daily', [
+            'date' => $date,
+        ]));
     }
 
     public function dailyByUser(string $accessToken, string $date): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . '/reports/daily/by-user', [
-                'date' => $date,
-            ]);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/reports/daily/by-user', [
+            'date' => $date,
+        ]));
+    }
 
-        return $this->ok($response);
+    public function collectorDetail(string $accessToken, string $date, int $userId): array
+    {
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/reports/daily/by-user/detail', [
+            'date'    => $date,
+            'user_id' => $userId,
+        ]));
     }
 
     // =========================
@@ -162,212 +216,144 @@ class MyBankApi
 
     public function users(string $accessToken, int $skip = 0, int $limit = 200): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . '/users', [
-                'skip' => $skip,
-                'limit' => $limit,
-            ]);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/users', [
+            'skip' => $skip,
+            'limit' => $limit,
+        ]));
     }
 
     public function createUser(string $accessToken, array $payload): array
     {
-        $response = Http::acceptJson()
-            ->withToken($accessToken)
-            ->timeout(15)
-            ->post($this->baseUrl . '/users', $payload);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . '/users', $payload));
     }
 
     public function deleteUser(string $accessToken, int $userId): array
     {
-        $response = Http::acceptJson()
-            ->withToken($accessToken)
-            ->timeout(15)
-            ->delete($this->baseUrl . "/users/{$userId}");
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->delete($this->baseUrl . "/users/{$userId}"));
     }
 
     public function toggleUserActive(string $accessToken, int $userId): array
     {
-        $response = Http::acceptJson()
-            ->withToken($accessToken)
-            ->timeout(15)
-            ->patch($this->baseUrl . "/users/{$userId}/toggle-active");
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->patch($this->baseUrl . "/users/{$userId}/toggle-active"));
     }
 
     public function resetUserPassword(string $accessToken, int $userId, string $newPassword): array
     {
-        $response = Http::acceptJson()
-            ->withToken($accessToken)
-            ->timeout(15)
-            ->post($this->baseUrl . "/users/{$userId}/reset-password", [
-                'new_password' => $newPassword
-            ]);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . "/users/{$userId}/reset-password", [
+            'new_password' => $newPassword,
+        ]));
     }
 
     // =========================
     // CLIENTS
     // =========================
 
+    public function clientsOverview(string $accessToken, int $skip = 0, int $limit = 1000): array
+    {
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/clients/overview', [
+            'skip' => $skip,
+            'limit' => $limit,
+        ]));
+    }
+
+    public function clientsLookup(string $accessToken): array
+    {
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/clients/lookup'));
+    }
+
     public function clients(string $accessToken, int $skip = 0, int $limit = 1000): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . '/clients', [
-                'skip' => $skip,
-                'limit' => $limit,
-            ]);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/clients', [
+            'skip' => $skip,
+            'limit' => $limit,
+        ]));
     }
 
     public function createClient(string $accessToken, array $payload): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->post($this->baseUrl . '/clients', $payload);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . '/clients', $payload));
     }
 
     public function updateClient(string $accessToken, int $clientId, array $payload): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->patch($this->baseUrl . "/clients/{$clientId}", $payload);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->patch($this->baseUrl . "/clients/{$clientId}", $payload));
     }
 
     public function deleteClient(string $accessToken, int $clientId): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->delete($this->baseUrl . "/clients/{$clientId}");
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->delete($this->baseUrl . "/clients/{$clientId}"));
     }
 
-    /**
-     * Compatibilidad:
-     * - Nuevo: POST /clients/{client_id}/assign   body { user_id }
-     * - Viejo: POST /clients/{client_id}/assign/{user_id}
-     */
     public function assignClient(string $accessToken, int $clientId, int $userId): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->post($this->baseUrl . "/clients/{$clientId}/assign", [
-                'user_id' => $userId,
-            ]);
-
-        if (!$response->failed()) {
-            return $this->ok($response);
-        }
-
-        if (in_array($response->status(), [404, 405], true)) {
-            $fallback = Http::acceptJson()
-                ->timeout(15)
-                ->withToken($accessToken)
-                ->post($this->baseUrl . "/clients/{$clientId}/assign/{$userId}");
-
-            return $this->ok($fallback);
-        }
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . "/clients/{$clientId}/assign", [
+            'user_id' => $userId,
+        ]));
     }
-
-    // =========================
-    // CLIENT HISTORY / DASHBOARD
-    // =========================
 
     public function clientLoans(string $accessToken, int $clientId): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . "/clients/{$clientId}/loans");
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/clients/{$clientId}/loans"));
     }
 
     public function clientDashboard(string $accessToken, int $clientId): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . "/clients/{$clientId}/dashboard");
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/clients/{$clientId}/dashboard"));
     }
+
+    // =========================
+    // LOANS & SURCHARGES
+    // =========================
 
     public function loanSummary(string $accessToken, int $loanId): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . "/loans/{$loanId}/summary");
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/loans/{$loanId}/summary"));
     }
-
-    // =========================
-    // LOANS
-    // =========================
 
     public function createLoan(string $accessToken, array $payload): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->post($this->baseUrl . '/loans', $payload);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . '/loans', $payload));
     }
 
     public function listLoans(string $accessToken, int $skip = 0, int $limit = 1000): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . '/loans', ['skip' => $skip, 'limit' => $limit]);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/loans', [
+            'skip' => $skip,
+            'limit' => $limit,
+        ]));
     }
 
     public function getLoan(string $accessToken, int $loanId): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . "/loans/{$loanId}");
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/loans/{$loanId}"));
+    }
 
-        return $this->ok($response);
+    public function getLoanFull(string $accessToken, int $loanId): array
+    {
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/loans/{$loanId}/full"));
     }
 
     public function getLoanSchedule(string $accessToken, int $loanId): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . "/loans/{$loanId}/schedule");
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/loans/{$loanId}/schedule"));
+    }
 
-        return $this->ok($response);
+    public function createSurcharge(string $accessToken, int $loanId, float $amount, ?string $reason = null): array
+    {
+        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . "/loans/{$loanId}/surcharge", [
+            'amount' => $amount,
+            'reason' => $reason,
+        ]));
+    }
+
+    public function listSurcharges(string $accessToken, int $loanId): array
+    {
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/loans/{$loanId}/surcharges"));
+    }
+
+    public function paySurcharge(string $accessToken, int $loanId, int $surchargeId): array
+    {
+        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . "/loans/{$loanId}/surcharges/{$surchargeId}/pay"));
     }
 
     // =========================
@@ -376,88 +362,16 @@ class MyBankApi
 
     public function createPayment(string $accessToken, array $payload): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->post($this->baseUrl . '/payments', $payload);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . '/payments', $payload));
     }
 
     public function listPaymentsByLoan(string $accessToken, int $loanId): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . "/payments/by-loan/{$loanId}");
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/payments/by-loan/{$loanId}"));
     }
 
     public function listPaymentsByClient(string $accessToken, int $clientId): array
     {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . "/payments/by-client/{$clientId}");
-
-        return $this->ok($response);
-    }
-
-    // =========================
-    // RECARGOS POR MORA
-    // =========================
-
-    public function createSurcharge(string $accessToken, int $loanId, float $amount, ?string $reason = null): array
-    {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->post($this->baseUrl . "/loans/{$loanId}/surcharge", [
-                'amount' => $amount,
-                'reason' => $reason,
-            ]);
-
-        return $this->ok($response);
-    }
-
-    public function listSurcharges(string $accessToken, int $loanId): array
-    {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . "/loans/{$loanId}/surcharges");
-
-        return $this->ok($response);
-    }
-
-    public function paySurcharge(string $accessToken, int $loanId, int $surchargeId): array
-    {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->post($this->baseUrl . "/loans/{$loanId}/surcharges/{$surchargeId}/pay");
-
-        return $this->ok($response);
-    }
-
-    public function collectorDetail(string $accessToken, string $date, int $userId): array
-    {
-        $response = Http::acceptJson()
-            ->timeout(15)
-            ->withToken($accessToken)
-            ->get($this->baseUrl . "/reports/daily/by-user/detail", [
-                'date'    => $date,
-                'user_id' => $userId,
-            ]);
-
-        return $this->ok($response);
+        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/payments/by-client/{$clientId}"));
     }
 }
-
-
-
-
-
-
-

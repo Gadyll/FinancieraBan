@@ -141,11 +141,11 @@
                             $label    = match($status){ 'ACTIVE'=>'Activo', 'PAID'=>'Pagado', 'LATE'=>'Vencido', default=>'Cancelado' };
                             $clientId = $loan['client_id'] ?? null;
                             $client   = $clientsMap[$clientId] ?? null;
-                            $name     = $client['full_name'] ?? "Cliente #$clientId";
-                            $num      = $client['client_number'] ?? '';
+                            $name     = $loan['client_name'] ?? ($client['full_name'] ?? "Cliente #$clientId");
+                            $num      = $loan['client_number'] ?? ($client['client_number'] ?? '');
                             $interestAmt = (float)($loan['interest_amount'] ?? 0);
                             $freqVal  = $loan['frequency'] ?? '';
-                            $freqLbl  = match($freqVal){ 'WEEKLY'=>'Semanal','BIWEEKLY'=>'Quincenal','MONTHLY'=>'Mensual',default=>$freqVal };
+                            $freqLbl  = match($freqVal){ 'WEEKLY'=>'Semanal','BIWEEKLY'=>'Quincenal','MONTHLY'=>'Mensual','YEARLY'=>'Anual',default=>$freqVal };
                             $freqCls  = match($freqVal){ 'WEEKLY'=>'freq-w','BIWEEKLY'=>'freq-b','MONTHLY'=>'freq-m',default=>'' };
                         @endphp
                         <tr class="{{ $rowClass }}" data-status="{{ $status }}"

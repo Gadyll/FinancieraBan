@@ -1,4 +1,5 @@
-﻿from functools import lru_cache
+from functools import lru_cache
+from pydantic import model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -6,6 +7,10 @@ class Settings(BaseSettings):
     APP_NAME: str = "MYBANK_API"
     ENV: str = "local"
     DEBUG: bool = False
+
+    # Zona horaria operativa del negocio
+    APP_TIMEZONE: str = "America/Mexico_City"
+    APP_UTC_OFFSET_HOURS: int = -6
 
     # JWT
     JWT_SECRET: str
@@ -16,8 +21,9 @@ class Settings(BaseSettings):
     # Database
     DB_URL: str = "sqlite:///./mybank.db"
 
-    # CORS
+    # CORS & Reverse Proxy
     CORS_ORIGINS: str = ""
+    TRUSTED_PROXIES: str = "127.0.0.1,::1"
 
     # SMTP
     SMTP_HOST: str = "smtp.gmail.com"
@@ -30,6 +36,15 @@ class Settings(BaseSettings):
     # OTP
     OTP_EXPIRE_MINUTES: int = 5
     OTP_MAX_ATTEMPTS: int = 5
+
+    @model_validator(mode="after")
+    def _validate_production_security(self) -> "Settings":
+        if self.ENV.lower() in ("production", "prod"):
+            if self.DEBUG:
+                raise ValueError("DEBUG no puede estar activo en entorno de producción.")
+            if len(self.JWT_SECRET.strip()) < 32 or "tu_clave_secreta" in self.JWT_SECRET:
+                raise ValueError("JWT_SECRET debe tener al menos 32 caracteres aleatorios en producción.")
+        return self
 
     class Config:
         env_file = ".env"

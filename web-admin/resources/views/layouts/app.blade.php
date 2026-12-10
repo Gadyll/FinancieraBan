@@ -5,15 +5,40 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Panel administrativo FinancieraBan - Gestión financiera">
     <title>@yield('title', 'MYBANK Admin')</title>
-    {{-- Fuente cargada con preconnect para evitar bloqueo de render --}}
+    {{-- Fuente cargada sin media="print" para eliminar el parpadeo/reflujo al cambiar de pestaña --}}
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap" media="print" onload="this.media='all'">
-    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap"></noscript>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <style>
+        #navProgressBar {
+            position: fixed; top: 0; left: 0; height: 3px; width: 0;
+            background: linear-gradient(90deg, #0db88a, #7fffd4, #ffd580);
+            z-index: 9999; opacity: 0; pointer-events: none;
+            transition: width .22s ease, opacity .15s ease;
+        }
+    </style>
+    {{-- Prerender/Prefetch nativo al pasar el cursor por las pestañas para transición instantánea --}}
+    <script type="speculationrules">
+    {
+      "prerender": [
+        {
+          "where": { "selector_matches": ".nav-links a:not(.active)" },
+          "eagerness": "moderate"
+        }
+      ],
+      "prefetch": [
+        {
+          "where": { "selector_matches": "a.btn[href]:not([target='_blank']), .breadcrumb a[href]" },
+          "eagerness": "moderate"
+        }
+      ]
+    }
+    </script>
     @stack('styles')
 </head>
 <body>
+<div id="navProgressBar"></div>
 
 {{-- ══════════════ TOPBAR ══════════════ --}}
 <header class="topbar">
@@ -178,7 +203,10 @@ function showToast(message, type = 'success') {
         icon = `<svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>`;
     }
     
-    toast.innerHTML = `${icon} <span>${message}</span>`;
+    toast.innerHTML = icon;
+    const msgSpan = document.createElement('span');
+    msgSpan.textContent = String(message ?? '');
+    toast.appendChild(msgSpan);
     container.appendChild(toast);
     
     setTimeout(() => {
@@ -236,6 +264,38 @@ function revertConfirmButton(btn) {
             }
         });
     }
+
+    // Prefetch ligero en hover (fallback para navegadores sin Speculation Rules) + feedback inmediato en pestañas
+    const prefetchedUrls = new Set();
+    const navProgress = document.getElementById('navProgressBar');
+    document.querySelectorAll('.nav-links a').forEach(link => {
+        link.addEventListener('pointerenter', () => {
+            const href = link.href;
+            if (!href || link.classList.contains('active') || prefetchedUrls.has(href)) return;
+            prefetchedUrls.add(href);
+            const pf = document.createElement('link');
+            pf.rel = 'prefetch';
+            pf.href = href;
+            pf.as = 'document';
+            document.head.appendChild(pf);
+        }, { passive: true });
+
+        link.addEventListener('click', (ev) => {
+            if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+            document.querySelectorAll('.nav-links a.active').forEach(a => a.classList.remove('active'));
+            link.classList.add('active');
+            if (navProgress) {
+                navProgress.style.opacity = '1';
+                navProgress.style.width = '72%';
+            }
+        });
+    });
+    window.addEventListener('pageshow', () => {
+        if (navProgress) {
+            navProgress.style.width = '0';
+            navProgress.style.opacity = '0';
+        }
+    });
 
     // Drawer Backdrop click to close all drawers
     const backdrop = document.getElementById('drawerBackdrop');
@@ -315,25 +375,25 @@ function revertConfirmButton(btn) {
 </script>
 
 @if(session('success'))
-    <script>document.addEventListener('DOMContentLoaded', () => showToast("{{ session('success') }}", 'success'));</script>
+    <script>document.addEventListener('DOMContentLoaded', () => showToast(@json(session('success')), 'success'));</script>
 @endif
 @if(session('ok'))
-    <script>document.addEventListener('DOMContentLoaded', () => showToast("{{ session('ok') }}", 'success'));</script>
+    <script>document.addEventListener('DOMContentLoaded', () => showToast(@json(session('ok')), 'success'));</script>
 @endif
 @if(session('error'))
-    <script>document.addEventListener('DOMContentLoaded', () => showToast("{{ session('error') }}", 'danger'));</script>
+    <script>document.addEventListener('DOMContentLoaded', () => showToast(@json(session('error')), 'danger'));</script>
 @endif
 @if(session('info'))
-    <script>document.addEventListener('DOMContentLoaded', () => showToast("{{ session('info') }}", 'info'));</script>
+    <script>document.addEventListener('DOMContentLoaded', () => showToast(@json(session('info')), 'info'));</script>
 @endif
 @if(session('warning'))
-    <script>document.addEventListener('DOMContentLoaded', () => showToast("{{ session('warning') }}", 'warning'));</script>
+    <script>document.addEventListener('DOMContentLoaded', () => showToast(@json(session('warning')), 'warning'));</script>
 @endif
 @if($errors->any())
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             @foreach($errors->all() as $error)
-                showToast("{{ $error }}", 'danger');
+                showToast(@json($error), 'danger');
             @endforeach
         });
     </script>

@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 import re
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 MARITAL_OPTIONS = {"SOLTERO", "CASADO", "UNION LIBRE", "VIUDO", "DIVORCIADO"}
@@ -141,9 +141,22 @@ class ClientOut(BaseModel):
     monthly_income: Decimal | None = None
 
     guarantor: GuarantorOut | None = None
+    guarantor_full_name: str | None = None
+    guarantor_phone: str | None = None
+    guarantor_address: str | None = None
+    guarantor_marital_status: str | None = None
 
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def _populate_flat_guarantor_fields(self) -> "ClientOut":
+        if self.guarantor is not None:
+            self.guarantor_full_name = self.guarantor.full_name
+            self.guarantor_phone = self.guarantor.phone
+            self.guarantor_address = self.guarantor.address
+            self.guarantor_marital_status = self.guarantor.marital_status
+        return self
 
     class Config:
         from_attributes = True

@@ -1,8 +1,9 @@
 import os
-from datetime import datetime
 
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
+
+from app.utils.timezone import local_now
 
 
 def render_ticket_pdf(
@@ -33,7 +34,7 @@ def render_ticket_pdf(
     # Header
     text("MYBANK - COMPROBANTE", 10)
     text(f"FOLIO: {ticket_number}", 9)
-    text(f"FECHA: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", 8)
+    text(f"FECHA: {local_now().strftime('%Y-%m-%d %H:%M:%S')}", 8)
     text("-" * 40, 8)
 
     # Cliente / Préstamo (info crítica del negocio)

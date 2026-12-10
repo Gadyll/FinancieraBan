@@ -2,15 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\MyBankApi;
 use App\Models\AuditLog;
+use App\Services\MyBankApi;
 use Illuminate\Http\Request;
 
 class LoansController extends Controller
 {
-    // ─────────────────────────────────────────
-    // GET /loans  → lista de préstamos
-    // ─────────────────────────────────────────
     public function index(Request $request, MyBankApi $api)
     {
         $accessToken = session('mybank_access_token');
@@ -18,35 +15,24 @@ class LoansController extends Controller
             return redirect()->route('login')->withErrors(['login' => 'Sesión inválida.']);
         }
 
+        // 1 sola petición HTTP: cada préstamo ya incluye client_name y client_number
+        $res = $api->listLoans($accessToken, 0, 1000);
         $error = null;
         $loans = [];
 
-        $res = $api->listLoans($accessToken, 0, 1000);
         if (!$res['ok']) {
-            $error = "No se pudieron cargar préstamos: ({$res['status']}) " . json_encode($res['data']);
+            $error = $api->errorMessage($res, 'No se pudieron cargar los préstamos.');
         } else {
             $loans = is_array($res['data']) ? $res['data'] : [];
         }
 
-        // Traer clientes para mostrar nombre en la tabla
-        $clientsRes = $api->clients($accessToken, 0, 1000);
-        $clientsMap = [];
-        if ($clientsRes['ok'] && is_array($clientsRes['data'])) {
-            foreach ($clientsRes['data'] as $c) {
-                $clientsMap[$c['id']] = $c;
-            }
-        }
-
         return view('auth.loans.index', [
             'loans'      => $loans,
-            'clientsMap' => $clientsMap,
+            'clientsMap' => [],
             'error'      => $error,
         ]);
     }
 
-    // ─────────────────────────────────────────
-    // GET /loans/create  → formulario
-    // ─────────────────────────────────────────
     public function create(Request $request, MyBankApi $api)
     {
         $accessToken = session('mybank_access_token');
@@ -54,25 +40,16 @@ class LoansController extends Controller
             return redirect()->route('login')->withErrors(['login' => 'Sesión inválida.']);
         }
 
-        // Traer clientes activos (con préstamo activo o sin préstamo)
-        $clientsRes = $api->clients($accessToken, 0, 1000);
-        $clients = [];
-        if ($clientsRes['ok'] && is_array($clientsRes['data'])) {
-            $clients = $clientsRes['data'];
-        }
-
-        // Pre-seleccionar cliente si viene de la URL
-        $selectedClientId = $request->query('client_id');
+        // 1 sola consulta ligera para el buscador predictivo
+        $clientsRes = $api->clientsLookup($accessToken);
+        $clients = ($clientsRes['ok'] && is_array($clientsRes['data'])) ? $clientsRes['data'] : [];
 
         return view('auth.loans.create', [
             'clients'          => $clients,
-            'selectedClientId' => $selectedClientId,
+            'selectedClientId' => $request->query('client_id'),
         ]);
     }
 
-    // ─────────────────────────────────────────
-    // POST /loans  → crear préstamo
-    // ─────────────────────────────────────────
     public function store(Request $request, MyBankApi $api)
     {
         $accessToken = session('mybank_access_token');
@@ -89,41 +66,35 @@ class LoansController extends Controller
             'frequency'               => ['required', 'in:WEEKLY,BIWEEKLY,MONTHLY,YEARLY'],
             'start_date'              => ['required', 'date'],
         ], [
-            'client_id.required'        => 'Selecciona un cliente.',
+            'client_id.required'        => 'Selecciona un cliente registrado.',
             'principal_amount.required' => 'El capital prestado es obligatorio.',
             'principal_amount.min'      => 'El capital debe ser mayor a $0.',
             'interest_rate.required'    => 'La tasa de interés es obligatoria.',
             'interest_rate.min'         => 'La tasa mínima es 3.50%.',
             'interest_rate.max'         => 'La tasa máxima es 7.50%.',
             'payments_count.required'   => 'El número de pagos es obligatorio.',
-            'payments_count.min'        => 'El mínimo es 4 pagos (4 meses mensual / 16 semanas).',
+            'payments_count.min'        => 'Ingresa un número de pagos válido para la frecuencia elegida.',
             'frequency.required'        => 'La frecuencia de pago es obligatoria.',
             'start_date.required'       => 'La fecha de entrega del dinero es obligatoria.',
         ]);
 
         $payload = [
-            'client_id'               => (int)$data['client_id'],
-            'principal_amount'        => (float)$data['principal_amount'],
-            'interest_rate'           => (float)$data['interest_rate'],
-            'payments_count'          => (int)$data['payments_count'],
-            'frequency'               => $data['frequency'],
-            'start_date'              => $data['start_date'],
+            'client_id'        => (int) $data['client_id'],
+            'principal_amount' => (float) $data['principal_amount'],
+            'interest_rate'    => (float) $data['interest_rate'],
+            'payments_count'   => (int) $data['payments_count'],
+            'frequency'        => $data['frequency'],
+            'start_date'       => $data['start_date'],
         ];
 
-        // Cuota manual solo si fue ingresada y es > 0
-        if (!empty($data['payment_amount_override']) && (float)$data['payment_amount_override'] > 0) {
-            $payload['payment_amount_override'] = (float)$data['payment_amount_override'];
+        if (!empty($data['payment_amount_override']) && (float) $data['payment_amount_override'] > 0) {
+            $payload['payment_amount_override'] = (float) $data['payment_amount_override'];
         }
 
         $res = $api->createLoan($accessToken, $payload);
 
         if (!$res['ok']) {
-            $msg = $res['data']['detail'] ?? json_encode($res['data']);
-            // Extraer detalle de validación de Pydantic si existe
-            if (isset($res['data']['detail']) && is_array($res['data']['detail'])) {
-                $msgs = collect($res['data']['detail'])->pluck('msg')->implode('. ');
-                $msg = $msgs ?: $msg;
-            }
+            $msg = $api->errorMessage($res, 'Verifica los datos ingresados.');
             return back()->withInput()->withErrors([
                 'loan_create' => "No se pudo crear el préstamo: {$msg}",
             ]);
@@ -133,12 +104,13 @@ class LoansController extends Controller
         $clientId = $res['data']['client_id'] ?? null;
         $amount = $payload['principal_amount'] ?? 0;
 
-        // ✅ AUDITORÍA
         AuditLog::record(
-            'loans', 'create',
-            "Abrió préstamo de $" . number_format($amount, 2) . " (cliente ID #{$clientId})",
+            'loans',
+            'create',
+            'Abrió préstamo de $' . number_format($amount, 2) . " (cliente ID #{$clientId})",
             ['loan_id' => $loanId, 'payload' => $payload],
-            $loanId, 'loan'
+            $loanId,
+            'loan'
         );
 
         return redirect()
@@ -146,9 +118,6 @@ class LoansController extends Controller
             ->with('success', 'Préstamo creado correctamente con calendario de pagos.');
     }
 
-    // ─────────────────────────────────────────
-    // GET /loans/{loanId}  → detalle + calendario
-    // ─────────────────────────────────────────
     public function show(int $loanId, Request $request, MyBankApi $api)
     {
         $accessToken = session('mybank_access_token');
@@ -156,51 +125,25 @@ class LoansController extends Controller
             return redirect()->route('login')->withErrors(['login' => 'Sesión inválida.']);
         }
 
-        $error = null;
-
-        // Préstamo completo con schedule incluido
-        $loanRes = $api->getLoan($accessToken, $loanId);
-        if (!$loanRes['ok']) {
+        // 1 sola petición HTTP consolidada en lugar de 5 llamadas secuenciales
+        $fullRes = $api->getLoanFull($accessToken, $loanId);
+        if (!$fullRes['ok']) {
             return redirect()->route('loans.index')
-                ->withErrors(['loan' => "Préstamo no encontrado ({$loanRes['status']})."]);
-        }
-        $loan = $loanRes['data'];
-
-        // Resumen financiero
-        $summaryRes = $api->loanSummary($accessToken, $loanId);
-        $summary = $summaryRes['ok'] ? $summaryRes['data'] : null;
-
-        // Historial de pagos
-        $paymentsRes = $api->listPaymentsByLoan($accessToken, $loanId);
-        $payments = ($paymentsRes['ok'] && is_array($paymentsRes['data'])) ? $paymentsRes['data'] : [];
-
-        // Info del cliente
-        $clientId = $loan['client_id'] ?? null;
-        $client = null;
-        if ($clientId) {
-            $clientRes = $api->clientDashboard($accessToken, $clientId);
-            if ($clientRes['ok']) {
-                $client = $clientRes['data']['client'] ?? null;
-            }
+                ->withErrors(['loan' => $api->errorMessage($fullRes, 'Préstamo no encontrado.')]);
         }
 
-        // Recargos por mora
-        $surchargesRes = $api->listSurcharges($accessToken, $loanId);
-        $surcharges = ($surchargesRes['ok'] && is_array($surchargesRes['data'])) ? $surchargesRes['data'] : [];
+        $bundle = $fullRes['data'];
 
         return view('auth.loans.show', [
-            'loan'       => $loan,
-            'summary'    => $summary,
-            'payments'   => $payments,
-            'client'     => $client,
-            'surcharges' => $surcharges,
-            'error'      => $error,
+            'loan'       => $bundle['loan'] ?? [],
+            'summary'    => $bundle['summary'] ?? null,
+            'payments'   => is_array($bundle['payments'] ?? null) ? $bundle['payments'] : [],
+            'client'     => $bundle['client'] ?? null,
+            'surcharges' => is_array($bundle['surcharges'] ?? null) ? $bundle['surcharges'] : [],
+            'error'      => null,
         ]);
     }
 
-    // ─────────────────────────────────────────
-    // POST /loans/{loanId}/surcharges/{surchargeId}/pay  → liquidar recargo
-    // ─────────────────────────────────────────
     public function paySurcharge(int $loanId, int $surchargeId, Request $request, MyBankApi $api)
     {
         $accessToken = session('mybank_access_token');
@@ -211,26 +154,24 @@ class LoansController extends Controller
         $res = $api->paySurcharge($accessToken, $loanId, $surchargeId);
 
         if (!$res['ok']) {
-            $msg = $res['data']['detail'] ?? json_encode($res['data']);
+            $msg = $api->errorMessage($res, 'Intenta nuevamente.');
             return back()->withErrors(['surcharge_pay' => "No se pudo liquidar el recargo: {$msg}"]);
         }
 
-        // ✅ AUDITORÍA
         AuditLog::record(
-            'payments', 'pay_surcharge',
+            'payments',
+            'pay_surcharge',
             "Liquidó recargo ID #{$surchargeId} del préstamo ID #{$loanId}",
             ['loan_id' => $loanId, 'surcharge_id' => $surchargeId],
-            $loanId, 'loan'
+            $loanId,
+            'loan'
         );
 
         return redirect()
             ->route('loans.show', ['loanId' => $loanId])
-            ->with('success', 'Recargo liquidado. El préstamo principal no fue modificado.');
+            ->with('success', 'Recargo liquidado correctamente. El préstamo principal no fue modificado.');
     }
 
-    // ─────────────────────────────────────────
-    // POST /loans/{loanId}/surcharge  → autorizar recargo (solo admin)
-    // ─────────────────────────────────────────
     public function storeSurcharge(int $loanId, Request $request, MyBankApi $api)
     {
         $accessToken = session('mybank_access_token');
@@ -254,26 +195,24 @@ class LoansController extends Controller
         );
 
         if (!$res['ok']) {
-            $msg = $res['data']['detail'] ?? json_encode($res['data']);
+            $msg = $api->errorMessage($res, 'Intenta nuevamente.');
             return back()->withErrors(['surcharge' => "No se pudo autorizar el recargo: {$msg}"]);
         }
 
-        // ✅ AUDITORÍA
         AuditLog::record(
-            'loans', 'surcharge',
-            "Autorizó recargo de $" . number_format((float)$data['amount'], 2) . " en préstamo ID #{$loanId}",
-            ['loan_id' => $loanId, 'amount' => $data['amount'], 'reason' => $data['reason'] ?? null],
-            $loanId, 'loan'
+            'loans',
+            'surcharge',
+            'Autorizó recargo de $' . number_format((float) $data['amount'], 2) . " en préstamo ID #{$loanId}",
+            ['loan_id' => $loanId, 'amount' => (float) $data['amount'], 'reason' => $data['reason'] ?? null],
+            $loanId,
+            'loan'
         );
 
         return redirect()
             ->route('loans.show', ['loanId' => $loanId])
-            ->with('success', 'Recargo por mora autorizado correctamente. El cobrador podrá cobrarlo.');
+            ->with('success', 'Recargo por mora autorizado correctamente.');
     }
 
-    // ─────────────────────────────────────────
-    // POST /loans/{loanId}/pay  → registrar pago
-    // ─────────────────────────────────────────
     public function pay(int $loanId, Request $request, MyBankApi $api)
     {
         $accessToken = session('mybank_access_token');
@@ -294,69 +233,54 @@ class LoansController extends Controller
 
         $payload = [
             'loan_id'        => $loanId,
-            'amount_paid'    => (float)$data['amount_paid'],
+            'amount_paid'    => (float) $data['amount_paid'],
             'payment_method' => $data['payment_method'],
-            'schedule_id'    => !empty($data['schedule_id']) ? (int)$data['schedule_id'] : null,
+            'schedule_id'    => !empty($data['schedule_id']) ? (int) $data['schedule_id'] : null,
             'notes'          => $data['notes'] ?? null,
         ];
 
         $res = $api->createPayment($accessToken, $payload);
 
         if (!$res['ok']) {
-            $msg = $res['data']['detail'] ?? json_encode($res['data']);
+            $msg = $api->errorMessage($res, 'Verifica el monto ingresado.');
             return back()->withErrors(['payment' => "No se pudo registrar el pago: {$msg}"]);
         }
 
         $paymentData = $res['data'];
         $ticketNumber = $paymentData['ticket']['ticket_number'] ?? '—';
+        $paidAtRaw = $paymentData['payment']['paid_at'] ?? null;
 
-        // ── Obtener datos extra para el ticket de impresión ──
-        $loanRes  = $api->getLoan($accessToken, $loanId);
-        $loan     = $loanRes['ok'] ? $loanRes['data'] : [];
+        // 1 sola llamada consolidada para datos del ticket imprimible
+        $fullRes = $api->getLoanFull($accessToken, $loanId);
+        $bundle = $fullRes['ok'] ? $fullRes['data'] : [];
+        $loan = $bundle['loan'] ?? [];
+        $summary = $bundle['summary'] ?? [];
+        $cl = $bundle['client'] ?? [];
+        $paymentsCount = is_array($bundle['payments'] ?? null) ? count($bundle['payments']) : 1;
 
-        $summaryRes = $api->loanSummary($accessToken, $loanId);
-        $summary    = $summaryRes['ok'] ? $summaryRes['data'] : [];
-
-        $clientId  = $loan['client_id'] ?? null;
-        $clientName = '—';
-        $clientNum  = '—';
-        if ($clientId) {
-            $clientRes = $api->clientDashboard($accessToken, $clientId);
-            if ($clientRes['ok']) {
-                $cl = $clientRes['data']['client'] ?? [];
-                $clientName = $cl['full_name']     ?? '—';
-                $clientNum  = $cl['client_number'] ?? '—';
-            }
-        }
-
-        // Número de pago: contar pagos anteriores + 1
-        $paymentsRes   = $api->listPaymentsByLoan($accessToken, $loanId);
-        $paymentsCount = ($paymentsRes['ok'] && is_array($paymentsRes['data']))
-            ? count($paymentsRes['data'])
-            : 1;
-
-        // Guardar en sesión para la vista de impresión
         session()->flash('ticket_data', [
             'ticket_number'  => $ticketNumber,
             'loan_id'        => $loanId,
-            'client_name'    => $clientName,
-            'client_number'  => $clientNum,
-            'amount_paid'    => (float)$data['amount_paid'],
+            'client_name'    => $cl['full_name'] ?? '—',
+            'client_number'  => $cl['client_number'] ?? '—',
+            'amount_paid'    => (float) $data['amount_paid'],
             'payment_method' => $data['payment_method'],
             'payment_number' => $paymentsCount,
             'payments_total' => $loan['payments_count'] ?? '—',
-            'total_amount'   => $loan['total_amount']   ?? 0,
+            'total_amount'   => $loan['total_amount'] ?? 0,
             'remaining'      => $summary['remaining_balance'] ?? 0,
-            'paid_at'        => now()->format('d/m/Y H:i'),
+            'paid_at_iso'    => $paidAtRaw,
+            'paid_at'        => now()->setTimezone(config('app.timezone'))->format('d/m/Y H:i'),
             'notes'          => $data['notes'] ?? null,
         ]);
 
-        // ✅ AUDITORÍA
         AuditLog::record(
-            'payments', 'pay',
-            "Registró pago de $" . number_format((float)$data['amount_paid'], 2) . " al préstamo ID #{$loanId} (ticket {$ticketNumber})",
-            ['loan_id' => $loanId, 'amount_paid' => $data['amount_paid'], 'method' => $data['payment_method'], 'ticket' => $ticketNumber],
-            $loanId, 'loan'
+            'payments',
+            'pay',
+            'Registró pago de $' . number_format((float) $data['amount_paid'], 2) . " al préstamo ID #{$loanId} (ticket {$ticketNumber})",
+            ['loan_id' => $loanId, 'amount_paid' => (float) $data['amount_paid'], 'method' => $data['payment_method'], 'ticket' => $ticketNumber],
+            $loanId,
+            'loan'
         );
 
         return redirect()
@@ -364,9 +288,6 @@ class LoansController extends Controller
             ->with('payment_ok', "Pago registrado. Ticket: {$ticketNumber}");
     }
 
-    // ─────────────────────────────────────────
-    // GET /loans/{loanId}/ticket  → ticket imprimible
-    // ─────────────────────────────────────────
     public function ticket(int $loanId, Request $request, MyBankApi $api)
     {
         $accessToken = session('mybank_access_token');
@@ -374,82 +295,72 @@ class LoansController extends Controller
             return redirect()->route('login');
         }
 
-        // Datos base del préstamo
-        $loanRes = $api->getLoan($accessToken, $loanId);
-        if (!$loanRes['ok']) {
-            return redirect()->route('loans.show', $loanId);
-        }
-        $loan = $loanRes['data'];
-
-        $summaryRes = $api->loanSummary($accessToken, $loanId);
-        $summary    = $summaryRes['ok'] ? $summaryRes['data'] : [];
-
-        // Info del cliente
-        $clientId = $loan['client_id'] ?? null;
-        $clientName = '—'; $clientNum = '—';
-        if ($clientId) {
-            $clientRes = $api->clientDashboard($accessToken, $clientId);
-            if ($clientRes['ok']) {
-                $cl = $clientRes['data']['client'] ?? [];
-                $clientName = $cl['full_name']     ?? '—';
-                $clientNum  = $cl['client_number'] ?? '—';
+        // Si no se pide un payment_id específico y acaba de pagar, usar el flash directamente (0 llamadas API)
+        $requestedPaymentId = $request->query('payment_id');
+        if (!$requestedPaymentId) {
+            $flashData = session('ticket_data');
+            if (is_array($flashData) && (int) ($flashData['loan_id'] ?? 0) === $loanId) {
+                return view('auth.loans.ticket', ['ticket' => $flashData]);
             }
         }
 
-        // Todos los pagos del préstamo
-        $paymentsRes = $api->listPaymentsByLoan($accessToken, $loanId);
-        $allPayments = ($paymentsRes['ok'] && is_array($paymentsRes['data']))
-            ? $paymentsRes['data']
-            : [];
+        // 1 sola llamada consolidada para reimprimir cualquier ticket histórico
+        $fullRes = $api->getLoanFull($accessToken, $loanId);
+        if (!$fullRes['ok']) {
+            return redirect()->route('loans.index')
+                ->withErrors(['loan' => $api->errorMessage($fullRes, 'No se pudo cargar el comprobante.')]);
+        }
+
+        $bundle = $fullRes['data'];
+        $loan = $bundle['loan'] ?? [];
+        $summary = $bundle['summary'] ?? [];
+        $cl = $bundle['client'] ?? [];
+        $allPayments = is_array($bundle['payments'] ?? null) ? $bundle['payments'] : [];
 
         $totalPayments = count($allPayments);
-
-        // ── Si viene payment_id específico, buscar ese pago ──
-        $requestedPaymentId = $request->query('payment_id');
-        $targetPayment      = null;
-        $paymentIndex       = $totalPayments; // posición (1-based)
+        $targetPayment = null;
 
         if ($requestedPaymentId) {
-            foreach ($allPayments as $idx => $p) {
-                if ((string)($p['id'] ?? '') === (string)$requestedPaymentId) {
+            foreach ($allPayments as $p) {
+                if ((string) ($p['id'] ?? '') === (string) $requestedPaymentId) {
                     $targetPayment = $p;
-                    $paymentIndex  = $idx + 1;
                     break;
                 }
             }
         }
 
-        // Fallback: si viene de sesión flash (recién pagó) o toma el último
         if (!$targetPayment) {
-            $flashData = session('ticket_data');
-            if ($flashData) {
-                return view('auth.loans.ticket', ['ticket' => $flashData]);
-            }
-            $targetPayment = count($allPayments) > 0 ? end($allPayments) : [];
-            $paymentIndex  = $totalPayments;
+            $targetPayment = $totalPayments > 0 ? $allPayments[0] : null;
         }
 
-        $methodMap = ['CASH'=>'Efectivo','TRANSFER'=>'Transferencia','CARD'=>'Tarjeta','OTHER'=>'Otro'];
+        if (!$targetPayment) {
+            return redirect()->route('loans.show', ['loanId' => $loanId])
+                ->withErrors(['ticket' => 'Este préstamo aún no tiene pagos registrados para imprimir.']);
+        }
+
+        $rawPaidAt = $targetPayment['paid_at'] ?? null;
+        $paidAtIso = null;
+        $paidAtFormatted = now()->setTimezone(config('app.timezone'))->format('d/m/Y H:i');
+
+        if ($rawPaidAt) {
+            $parsedUtc = \Carbon\Carbon::parse($rawPaidAt, 'UTC');
+            $paidAtIso = $parsedUtc->toIso8601String();
+            $paidAtFormatted = $parsedUtc->setTimezone(config('app.timezone'))->format('d/m/Y H:i');
+        }
 
         $ticketData = [
             'ticket_number'  => $targetPayment['ticket_number'] ?? '—',
             'loan_id'        => $loanId,
-            'client_name'    => $clientName,
-            'client_number'  => $clientNum,
-            'amount_paid'    => (float)($targetPayment['amount_paid'] ?? 0),
-            'payment_method' => $targetPayment['payment_method'] ?? '—',
-            'payment_number' => $paymentIndex,
+            'client_name'    => $cl['full_name'] ?? '—',
+            'client_number'  => $cl['client_number'] ?? '—',
+            'amount_paid'    => (float) ($targetPayment['amount_paid'] ?? 0),
+            'payment_method' => $targetPayment['payment_method'] ?? 'CASH',
+            'payment_number' => $targetPayment['payment_number'] ?? $totalPayments,
             'payments_total' => $loan['payments_count'] ?? '—',
-            'total_amount'   => $loan['total_amount']   ?? 0,
+            'total_amount'   => $loan['total_amount'] ?? 0,
             'remaining'      => $summary['remaining_balance'] ?? 0,
-            // Timestamp ISO original (UTC) para que el browser lo convierta a hora local
-            'paid_at_iso'    => $targetPayment['paid_at'] ?? null,
-            // Formato legible (Carbon lo convierte con la TZ de app.php = America/Mexico_City)
-            'paid_at'        => isset($targetPayment['paid_at'])
-                ? \Carbon\Carbon::parse($targetPayment['paid_at'])
-                    ->setTimezone(config('app.timezone'))
-                    ->format('d/m/Y H:i')
-                : now()->format('d/m/Y H:i'),
+            'paid_at_iso'    => $paidAtIso,
+            'paid_at'        => $paidAtFormatted,
             'notes'          => $targetPayment['notes'] ?? null,
         ];
 

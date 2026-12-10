@@ -27,7 +27,7 @@ class LoanCreate(BaseModel):
 
     # Cuota de cobro manual (opcional) — para redondeos manuales
     payment_amount_override: Decimal | None = Field(
-        default=None, ge=0,
+        default=None,
         description="Cuota manual redondeada (ej: $2,300 vs $2,280 calculado)"
     )
 
@@ -58,7 +58,10 @@ class LoanCreate(BaseModel):
     def _quantize_override(cls, v: Decimal | None) -> Decimal | None:
         if v is None:
             return None
-        return v.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        q = v.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if q <= Decimal("0.00"):
+            return None
+        return q
 
     @model_validator(mode="after")
     def _validate_payments_count(self) -> "LoanCreate":
@@ -87,6 +90,8 @@ class LoanCreate(BaseModel):
 class LoanOut(BaseModel):
     id:               int
     client_id:        int
+    client_name:      str | None = None
+    client_number:    str | None = None
     cycle_number:     int
     principal_amount: Decimal
     interest_amount:  Decimal

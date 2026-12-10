@@ -17,7 +17,6 @@ class TicketGeneratedBy(str, Enum):
 class Ticket(Base):
     __tablename__ = "tickets"
     __table_args__ = (
-        UniqueConstraint("ticket_number", name="uq_ticket_number"),
         UniqueConstraint("payment_id", name="uq_ticket_payment_id"),
     )
 

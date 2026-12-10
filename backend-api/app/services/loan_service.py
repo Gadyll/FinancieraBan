@@ -227,19 +227,24 @@ def create_loan_with_schedule(
     )
 
     db.add(loan)
-    db.flush()
+    try:
+        db.flush()
 
-    schedule_rows = generate_schedule_rows(
-        loan_id=loan.id,
-        start_date=start_date,
-        frequency=frequency,
-        payments_count=payments_count,
-        total_amount=total_amount,
-        payment_amount=payment_amount,
-        is_override=(payment_amount_override is not None),
-    )
+        schedule_rows = generate_schedule_rows(
+            loan_id=loan.id,
+            start_date=start_date,
+            frequency=frequency,
+            payments_count=payments_count,
+            total_amount=total_amount,
+            payment_amount=payment_amount,
+            is_override=(payment_amount_override is not None),
+        )
 
-    db.add_all(schedule_rows)
-    db.commit()
+        db.add_all(schedule_rows)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
     db.refresh(loan)
     return loan

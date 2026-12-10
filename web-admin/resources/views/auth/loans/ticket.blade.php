@@ -337,7 +337,7 @@
 // Hora local del dispositivo en el ticket
 (function() {
     @if($paidAtIso)
-        var iso = '{{ $paidAtIso }}';
+        var iso = @json($paidAtIso);
         try {
             var d = new Date(iso);
             if (!isNaN(d.getTime())) {

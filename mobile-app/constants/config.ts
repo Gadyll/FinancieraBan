@@ -1,6 +1,6 @@
-// Configuración de la API para FinancieraBan
-// En desarrollo usa la IP local; en producción (APK / EAS Build) usa la URL del VPS
-const PROD_API_URL = 'https://api.tudominio.com/api/v1';
-const DEV_API_URL = 'http://10.77.243.40:8000/api/v1';
+// Configuración de URL del Backend API para FinancieraBan.
+// Definir EXPO_PUBLIC_API_URL en mobile-app/.env o en perfiles de EAS Build para producción.
+const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+const DEV_FALLBACK_URL = 'http://10.77.243.40:8000/api/v1';
 
-export const API_BASE_URL = __DEV__ ? DEV_API_URL : PROD_API_URL;
+export const API_BASE_URL = envUrl || (__DEV__ ? DEV_FALLBACK_URL : '');

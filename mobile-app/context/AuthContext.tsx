@@ -1,4 +1,4 @@
-﻿import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import {
   UserMe,
   loginApi,
@@ -109,11 +109,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
     // Dispositivo de confianza: sesion directa
     const accessToken = result.access_token;
+    await saveAuthSession(accessToken, { id: 0, username: username.trim(), email: "", role: "USER", is_active: true }, result.refresh_token);
     const userData = await getMeApi(accessToken);
     setToken(accessToken);
     setUser(userData);
     setOtpPending(null);
-    await saveAuthSession(accessToken, userData);
+    await saveAuthSession(accessToken, userData, result.refresh_token);
   }, []);
 
   /**
@@ -127,11 +128,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const { username, deviceId } = otpPending;
       const result = await verifyOtpApi(username, otpCode, deviceId);
 
+      await saveAuthSession(result.access_token, { id: 0, username, email: "", role: "USER", is_active: true }, result.refresh_token);
       const userData = await getMeApi(result.access_token);
       setToken(result.access_token);
       setUser(userData);
       setOtpPending(null);
-      await saveAuthSession(result.access_token, userData);
+      await saveAuthSession(result.access_token, userData, result.refresh_token);
     },
     [otpPending]
   );

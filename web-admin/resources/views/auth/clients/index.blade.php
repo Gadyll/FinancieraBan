@@ -260,6 +260,10 @@
     </div>
 </div>
 
+@if(!empty($error))
+    <div class="alert alert-danger" style="margin-bottom:1rem;">{{ $error }}</div>
+@endif
+
 <div class="row g-3">
     <div class="col-12">
         {{-- Advanced Filter and Search Bar --}}
@@ -305,14 +309,7 @@
                         <select class="field-input field-select" id="filterCollector" onchange="filterClients()">
                             <option value="">Todos los clientes</option>
                             @if($myRole === 'USER' && $myId)
-                                <option value="{{ $myId }}" style="font-weight: bold;">Mis clientes</option>
-                                <optgroup label="Otros cobradores">
-                                @foreach($collectors as $u)
-                                    @if($u['id'] != $myId)
-                                        <option value="{{ $u['id'] }}">{{ $u['username'] }}</option>
-                                    @endif
-                                @endforeach
-                                </optgroup>
+                                <option value="{{ $myId }}" style="font-weight: bold;">Mis clientes ({{ $me['username'] ?? 'Yo' }})</option>
                             @else
                                 @foreach($collectors as $u)
                                     <option value="{{ $u['id'] }}">{{ $u['username'] }}</option>
@@ -456,15 +453,7 @@
                                             <select class="field-input field-select field-input-sm" id="col_filter_collector" onchange="syncCollectorFilter(this.value)">
                                                 <option value="">Todos los cobradores</option>
                                                 @if($myRole === 'USER' && $myId)
-                                                    <option value="{{ $myId }}" style="font-weight: bold;">⭐ Mis clientes</option>
-                                                    <option value="UNASSIGNED">⚪ Sin asignar</option>
-                                                    <optgroup label="Otros cobradores">
-                                                    @foreach($collectors as $u)
-                                                        @if($u['id'] != $myId)
-                                                            <option value="{{ $u['id'] }}">{{ $u['username'] }}</option>
-                                                        @endif
-                                                    @endforeach
-                                                    </optgroup>
+                                                    <option value="{{ $myId }}" style="font-weight: bold;">⭐ Mis clientes ({{ $me['username'] ?? 'Yo' }})</option>
                                                 @else
                                                     <option value="UNASSIGNED">⚪ Sin asignar</option>
                                                     @foreach($collectors as $u)
@@ -667,8 +656,10 @@
                                                             </svg>
                                                             Editar Cliente
                                                         </button>
+                                                    @endif
+                                                    @if($myRole === 'ADMIN')
                                                         @if($loanSt !== null && $loanSt !== 'SIN_PRESTAMO')
-                                                            <button type="button" class="meatball-item text-danger" onclick="showToast('No se puede eliminar un cliente con préstamos activos.', 'danger')">
+                                                            <button type="button" class="meatball-item text-danger" onclick="showToast('No se puede eliminar un cliente con préstamos registrados.', 'danger')">
                                                                 <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                                                     <polyline points="3 6 5 6 21 6"/><path stroke-linecap="round" d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/>
                                                                 </svg>
@@ -1220,8 +1211,16 @@ function filterClients() {
             activeFiltersList.forEach(function(item) {
                 const chip = document.createElement('span');
                 chip.className = 'filter-chip';
-                chip.innerHTML = `<span>${item.label}</span><button type="button" class="filter-chip-remove" title="Quitar filtro">&times;</button>`;
-                chip.querySelector('button').addEventListener('click', item.clear);
+                const lblSpan = document.createElement('span');
+                lblSpan.textContent = item.label;
+                const rmBtn = document.createElement('button');
+                rmBtn.type = 'button';
+                rmBtn.className = 'filter-chip-remove';
+                rmBtn.title = 'Quitar filtro';
+                rmBtn.innerHTML = '&times;';
+                rmBtn.addEventListener('click', item.clear);
+                chip.appendChild(lblSpan);
+                chip.appendChild(rmBtn);
                 chipsContainer.appendChild(chip);
             });
             activeBar.style.display = 'flex';

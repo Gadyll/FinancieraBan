@@ -1,5 +1,5 @@
 @extends('layouts.app')
-@section('title', 'Préstamo #{{ $loan["id"] ?? "" }} — MYBANK')
+@section('title', 'Préstamo #' . ($loan['id'] ?? '') . ' — MYBANK')
 
 @push('styles')
 <style>
@@ -91,8 +91,12 @@
     $nPagos       = (int)($loan['payments_count']     ?? 0);
 
     $totalPaid = (float)($summary['total_paid'] ?? 0);
-    $remaining = (float)($summary['remaining'] ?? max(0, $total - $totalPaid));
-    $overdue   = (int)($summary['overdue_installments'] ?? 0);
+    $remaining = (float)($summary['remaining_balance'] ?? max(0, $total - $totalPaid));
+    $overdue   = (int)($summary['overdue_count'] ?? 0);
+
+    $me        = session('mybank_user');
+    $isAdmin   = ($me['role'] ?? '') === 'ADMIN';
+    $methodMap = ['CASH'=>'Efectivo','TRANSFER'=>'Transferencia','CARD'=>'Tarjeta','OTHER'=>'Otro'];
 
     $schedule  = $loan['schedule'] ?? [];
     $clientName= $client['full_name'] ?? 'Cliente #'.($loan['client_id']??'');
@@ -275,17 +279,23 @@
                         </thead>
                         <tbody>
                             @foreach($payments as $idx => $pay)
+                                @php
+                                    $pMethod = $methodMap[$pay['payment_method'] ?? ''] ?? ($pay['payment_method'] ?? '—');
+                                    $pDateFmt = !empty($pay['paid_at'])
+                                        ? \Carbon\Carbon::parse($pay['paid_at'], 'UTC')->setTimezone(config('app.timezone'))->format('d/m/Y H:i')
+                                        : '—';
+                                @endphp
                                 <tr class="row-paid">
-                                    <td class="cell-muted" style="font-size:.80rem;">{{ $idx + 1 }}</td>
+                                    <td class="cell-muted" style="font-size:.80rem;">{{ $pay['payment_number'] ?? ($idx + 1) }}</td>
                                     <td class="cell-mono cell-muted">{{ $pay['ticket_number']??'—' }}</td>
                                     <td class="cell-right cell-money text-teal">
                                         ${{ number_format((float)($pay['amount_paid']??0),2) }}
                                     </td>
                                     <td>
-                                        <span class="badge badge-gray">{{ $pay['payment_method']??'—' }}</span>
+                                        <span class="badge badge-gray">{{ $pMethod }}</span>
                                     </td>
                                     <td>{{ $pay['collector_username']??'—' }}</td>
-                                    <td class="cell-mono cell-muted">{{ substr($pay['paid_at']??'',0,16) }}</td>
+                                    <td class="cell-mono cell-muted">{{ $pDateFmt }}</td>
                                     <td style="text-align:center;">
                                         <a href="{{ route('loans.ticket', ['loanId'=>$loanId]) }}?payment_id={{ $pay['id']??'' }}"
                                            target="_blank"
@@ -363,13 +373,17 @@
             </form>
         </div>
 
-        {{-- ── Recargo por mora (solo admin) ── --}}
+        {{-- ── Recargo por mora (creación exclusiva Admin; cobro disponible si hay recargos) ── --}}
+        @php
+            $allSurcharges = collect($surcharges ?? []);
+        @endphp
+        @if($isAdmin || $allSurcharges->count() > 0)
         <div class="pay-form" style="border-color:rgba(220,38,38,.25);background:rgba(220,38,38,.02);">
             <div class="pay-form-title" style="color:var(--red);">
                 <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="var(--red)" stroke-width="2">
                     <path stroke-linecap="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
                 </svg>
-                Recargo por mora — Solo Admin
+                Recargos por mora
             </div>
 
             @if($errors->has('surcharge_pay'))
@@ -377,13 +391,6 @@
                     {{ $errors->first('surcharge_pay') }}
                 </div>
             @endif
-
-            {{-- Recargos existentes (pendientes + liquidados) --}}
-            @php
-                $allSurcharges = collect($surcharges ?? []);
-                $pendingSc = $allSurcharges->where('status','PENDING');
-                $paidSc    = $allSurcharges->where('status','PAID');
-            @endphp
 
             @if($allSurcharges->count() > 0)
                 <div style="margin-bottom:.85rem;">
@@ -449,7 +456,8 @@
                 </div>
             @endif
 
-            {{-- Formulario para nuevo recargo --}}
+            {{-- Formulario para nuevo recargo (exclusivo ADMIN) --}}
+            @if($isAdmin)
             <div style="border-top:1px dashed rgba(220,38,38,.20);padding-top:.85rem;margin-top:.5rem;">
                 <div style="font-size:.76rem;font-weight:800;text-transform:uppercase;
                             color:var(--red);letter-spacing:.07em;margin-bottom:.6rem;">
@@ -489,7 +497,9 @@
                     </button>
                 </form>
             </div>
+            @endif
         </div>
+        @endif
     @endif
 
     {{-- Calendario de pagos --}}

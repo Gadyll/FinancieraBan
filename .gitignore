@@ -1,18 +1,19 @@
-# Environments & Credentials
+# Environments & Credentials (never commit real .env files)
 .env
-.env.backup
-.env.production
-.env.local
+**/.env
+**/.env.*
+!**/.env.example
 
 # Python / Virtual Environment
 **/venv/
+**/.venv/
 **/__pycache__/
 *.py[cod]
 *$py.class
 *.sqlite
 *.db
 
-# Node / Frontend
+# Node / Frontend / Mobile
 **/node_modules/
 **/dist/
 **/.expo/
@@ -20,8 +21,9 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Laravel
+# Laravel Runtime & Caches
 **/web-admin/storage/*.key
+**/web-admin/storage/logs/*.log
 **/web-admin/storage/framework/cache/*
 **/web-admin/storage/framework/sessions/*
 **/web-admin/storage/framework/views/*
@@ -31,7 +33,7 @@ yarn-error.log*
 !**/web-admin/storage/framework/views/.gitignore
 !**/web-admin/bootstrap/cache/.gitignore
 
-# Generated Files / Storage
+# Generated Ticket PDFs
 **/backend-api/storage/tickets/*.pdf
 !**/backend-api/storage/tickets/.gitkeep
 

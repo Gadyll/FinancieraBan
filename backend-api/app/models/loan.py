@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 
-from sqlalchemy import Date, DateTime, Enum as SAEnum, ForeignKey, Integer, Numeric, func
+from sqlalchemy import Date, DateTime, Enum as SAEnum, ForeignKey, Integer, Numeric, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -26,6 +26,9 @@ class LoanStatus(str, Enum):
 
 class Loan(Base):
     __tablename__ = "loans"
+    __table_args__ = (
+        UniqueConstraint("client_id", "cycle_number", name="uq_loans_client_cycle"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
 

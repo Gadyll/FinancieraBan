@@ -54,10 +54,11 @@
     $occupation = $client['occupation']    ?? null;
     $income     = $client['monthly_income'] ?? null;
     $initials   = mb_strtoupper(mb_substr($fullName,0,1));
-    $gName    = $client['guarantor_full_name']     ?? '—';
-    $gAddr    = $client['guarantor_address']        ?? '—';
-    $gPhone   = $client['guarantor_phone']          ?? '—';
-    $gMarital = $client['guarantor_marital_status'] ?? '—';
+    $guarantor  = is_array($client['guarantor'] ?? null) ? $client['guarantor'] : [];
+    $gName      = $guarantor['full_name']      ?? ($client['guarantor_full_name']      ?? '—');
+    $gAddr      = $guarantor['address']        ?? ($client['guarantor_address']        ?? '—');
+    $gPhone     = $guarantor['phone']          ?? ($client['guarantor_phone']          ?? '—');
+    $gMarital   = $guarantor['marital_status'] ?? ($client['guarantor_marital_status'] ?? '—');
     $hasLoan    = !is_null($activeLoan);
     $lStatus    = $activeLoan['status'] ?? '';
     $lStatusCls = match($lStatus){ 'ACTIVE'=>'badge-blue','PAID'=>'badge-teal','LATE'=>'badge-red',default=>'badge-gray' };
@@ -69,7 +70,7 @@
     $loanRate   = (float)($activeLoan['interest_rate']    ?? 0);
     $totalPaid  = (float)($activeSummary['total_paid']            ?? 0);
     $remaining  = (float)($activeSummary['remaining_balance']     ?? max(0,$totalAmt-$totalPaid));
-    $overdue    = (int)($activeSummary['overdue_installments']    ?? 0);
+    $overdue    = (int)($activeSummary['overdue_count']           ?? 0);
     $paidPct    = $totalAmt>0 ? min(100,round(($totalPaid/$totalAmt)*100,1)) : 0;
     $freqLbl    = match($activeLoan['frequency']??''){ 'WEEKLY'=>'Semanal','BIWEEKLY'=>'Quincenal','MONTHLY'=>'Mensual','YEARLY'=>'Anual',default=>($activeLoan['frequency']??'—') };
 @endphp
