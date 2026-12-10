@@ -2,7 +2,9 @@
 
 namespace App\Providers;
 
+use App\Console\Commands\FastServeCommand;
 use App\Services\MyBankApi;
+use Illuminate\Console\Application as Artisan;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -15,6 +17,10 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        //
+        if ($this->app->runningInConsole()) {
+            Artisan::starting(function (Artisan $artisan) {
+                $artisan->add(new FastServeCommand());
+            });
+        }
     }
 }

@@ -2,13 +2,17 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class MyBankApi
 {
+    private const READ_CACHE_TTL_SECONDS = 8;
+    private const CACHE_GEN_KEY = 'mybank_api_cache_gen';
+
     private string $baseUrl;
-    private ?\GuzzleHttp\Client $guzzle = null;
+    private static ?\GuzzleHttp\Client $guzzle = null;
 
     public function __construct(?string $baseUrl = null)
     {
@@ -21,7 +25,7 @@ class MyBankApi
 
     private function sharedGuzzle(): \GuzzleHttp\Client
     {
-        if ($this->guzzle === null) {
+        if (self::$guzzle === null) {
             $curlOpts = [];
             if (defined('CURLOPT_TCP_NODELAY')) {
                 $curlOpts[CURLOPT_TCP_NODELAY] = 1;
@@ -30,9 +34,9 @@ class MyBankApi
                 $curlOpts[CURLOPT_IPRESOLVE] = CURL_IPRESOLVE_V4;
             }
 
-            $this->guzzle = new \GuzzleHttp\Client([
+            self::$guzzle = new \GuzzleHttp\Client([
                 'timeout'         => 15,
-                'connect_timeout' => 4,
+                'connect_timeout' => 3,
                 'http_errors'     => false,
                 'proxy'           => ['no' => ['127.0.0.1', 'localhost']],
                 'headers'         => [
@@ -43,7 +47,79 @@ class MyBankApi
             ]);
         }
 
-        return $this->guzzle;
+        return self::$guzzle;
+    }
+
+    public function invalidateCache(): void
+    {
+        try {
+            $gen = (int) Cache::get(self::CACHE_GEN_KEY, 1);
+            Cache::put(self::CACHE_GEN_KEY, $gen + 1, 86400);
+        } catch (\Throwable) {
+            // Ignorar si el driver de caché no está disponible aún
+        }
+    }
+
+    private function shouldBypassReadCache(): bool
+    {
+        try {
+            $req = request();
+            if (!$req) {
+                return false;
+            }
+            if ($req->boolean('refresh')) {
+                return true;
+            }
+            // Si es navegación SPA/Turbo, permitir usar micro-caché; si el navegador hace F5/Ctrl+R, refrescar en vivo
+            if ($req->headers->get('X-MyBank-Turbo') === '1') {
+                return $req->headers->get('X-MyBank-Revalidate') === '1';
+            }
+            $cc = strtolower((string) $req->headers->get('Cache-Control', ''));
+            return str_contains($cc, 'no-cache') || str_contains($cc, 'max-age=0');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function cachedGet(string $accessToken, string $endpoint, array $query = [], int $ttl = self::READ_CACHE_TTL_SECONDS): array
+    {
+        $fetcher = fn () => $this->send(
+            fn () => empty($query)
+                ? $this->client($accessToken)->get($this->baseUrl . $endpoint)
+                : $this->client($accessToken)->get($this->baseUrl . $endpoint, $query)
+        );
+
+        if ($ttl <= 0 || $this->shouldBypassReadCache()) {
+            return $fetcher();
+        }
+
+        try {
+            $gen = (int) Cache::get(self::CACHE_GEN_KEY, 1);
+            $userScope = substr(hash('sha256', $accessToken), 0, 16);
+            $cacheKey = 'myb_api_v' . $gen . '_' . $userScope . '_' . md5($endpoint . '?' . http_build_query($query));
+
+            $cached = Cache::get($cacheKey);
+            if (is_array($cached) && ($cached['ok'] ?? false) === true) {
+                return $cached;
+            }
+
+            $fresh = $fetcher();
+            if ($fresh['ok'] ?? false) {
+                Cache::put($cacheKey, $fresh, $ttl);
+            }
+            return $fresh;
+        } catch (\Throwable) {
+            return $fetcher();
+        }
+    }
+
+    private function mutate(callable $callback): array
+    {
+        $res = $this->send($callback);
+        if ($res['ok'] ?? false) {
+            $this->invalidateCache();
+        }
+        return $res;
     }
 
     // =========================
@@ -183,31 +259,25 @@ class MyBankApi
 
     public function dashboardReport(string $accessToken, string $date): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/reports/dashboard', [
-            'date' => $date,
-        ]));
+        return $this->cachedGet($accessToken, '/reports/dashboard', ['date' => $date]);
     }
 
     public function dailyReport(string $accessToken, string $date): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/reports/daily', [
-            'date' => $date,
-        ]));
+        return $this->cachedGet($accessToken, '/reports/daily', ['date' => $date]);
     }
 
     public function dailyByUser(string $accessToken, string $date): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/reports/daily/by-user', [
-            'date' => $date,
-        ]));
+        return $this->cachedGet($accessToken, '/reports/daily/by-user', ['date' => $date]);
     }
 
     public function collectorDetail(string $accessToken, string $date, int $userId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/reports/daily/by-user/detail', [
+        return $this->cachedGet($accessToken, '/reports/daily/by-user/detail', [
             'date'    => $date,
             'user_id' => $userId,
-        ]));
+        ]);
     }
 
     // =========================
@@ -216,30 +286,30 @@ class MyBankApi
 
     public function users(string $accessToken, int $skip = 0, int $limit = 200): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/users', [
+        return $this->cachedGet($accessToken, '/users', [
             'skip' => $skip,
             'limit' => $limit,
-        ]));
+        ]);
     }
 
     public function createUser(string $accessToken, array $payload): array
     {
-        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . '/users', $payload));
+        return $this->mutate(fn () => $this->client($accessToken)->post($this->baseUrl . '/users', $payload));
     }
 
     public function deleteUser(string $accessToken, int $userId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->delete($this->baseUrl . "/users/{$userId}"));
+        return $this->mutate(fn () => $this->client($accessToken)->delete($this->baseUrl . "/users/{$userId}"));
     }
 
     public function toggleUserActive(string $accessToken, int $userId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->patch($this->baseUrl . "/users/{$userId}/toggle-active"));
+        return $this->mutate(fn () => $this->client($accessToken)->patch($this->baseUrl . "/users/{$userId}/toggle-active"));
     }
 
     public function resetUserPassword(string $accessToken, int $userId, string $newPassword): array
     {
-        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . "/users/{$userId}/reset-password", [
+        return $this->mutate(fn () => $this->client($accessToken)->post($this->baseUrl . "/users/{$userId}/reset-password", [
             'new_password' => $newPassword,
         ]));
     }
@@ -250,55 +320,55 @@ class MyBankApi
 
     public function clientsOverview(string $accessToken, int $skip = 0, int $limit = 1000): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/clients/overview', [
+        return $this->cachedGet($accessToken, '/clients/overview', [
             'skip' => $skip,
             'limit' => $limit,
-        ]));
+        ]);
     }
 
     public function clientsLookup(string $accessToken): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/clients/lookup'));
+        return $this->cachedGet($accessToken, '/clients/lookup');
     }
 
     public function clients(string $accessToken, int $skip = 0, int $limit = 1000): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/clients', [
+        return $this->cachedGet($accessToken, '/clients', [
             'skip' => $skip,
             'limit' => $limit,
-        ]));
+        ]);
     }
 
     public function createClient(string $accessToken, array $payload): array
     {
-        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . '/clients', $payload));
+        return $this->mutate(fn () => $this->client($accessToken)->post($this->baseUrl . '/clients', $payload));
     }
 
     public function updateClient(string $accessToken, int $clientId, array $payload): array
     {
-        return $this->send(fn () => $this->client($accessToken)->patch($this->baseUrl . "/clients/{$clientId}", $payload));
+        return $this->mutate(fn () => $this->client($accessToken)->patch($this->baseUrl . "/clients/{$clientId}", $payload));
     }
 
     public function deleteClient(string $accessToken, int $clientId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->delete($this->baseUrl . "/clients/{$clientId}"));
+        return $this->mutate(fn () => $this->client($accessToken)->delete($this->baseUrl . "/clients/{$clientId}"));
     }
 
     public function assignClient(string $accessToken, int $clientId, int $userId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . "/clients/{$clientId}/assign", [
+        return $this->mutate(fn () => $this->client($accessToken)->post($this->baseUrl . "/clients/{$clientId}/assign", [
             'user_id' => $userId,
         ]));
     }
 
     public function clientLoans(string $accessToken, int $clientId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/clients/{$clientId}/loans"));
+        return $this->cachedGet($accessToken, "/clients/{$clientId}/loans");
     }
 
     public function clientDashboard(string $accessToken, int $clientId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/clients/{$clientId}/dashboard"));
+        return $this->cachedGet($accessToken, "/clients/{$clientId}/dashboard");
     }
 
     // =========================
@@ -307,40 +377,40 @@ class MyBankApi
 
     public function loanSummary(string $accessToken, int $loanId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/loans/{$loanId}/summary"));
+        return $this->cachedGet($accessToken, "/loans/{$loanId}/summary");
     }
 
     public function createLoan(string $accessToken, array $payload): array
     {
-        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . '/loans', $payload));
+        return $this->mutate(fn () => $this->client($accessToken)->post($this->baseUrl . '/loans', $payload));
     }
 
     public function listLoans(string $accessToken, int $skip = 0, int $limit = 1000): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . '/loans', [
+        return $this->cachedGet($accessToken, '/loans', [
             'skip' => $skip,
             'limit' => $limit,
-        ]));
+        ]);
     }
 
     public function getLoan(string $accessToken, int $loanId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/loans/{$loanId}"));
+        return $this->cachedGet($accessToken, "/loans/{$loanId}");
     }
 
     public function getLoanFull(string $accessToken, int $loanId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/loans/{$loanId}/full"));
+        return $this->cachedGet($accessToken, "/loans/{$loanId}/full");
     }
 
     public function getLoanSchedule(string $accessToken, int $loanId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/loans/{$loanId}/schedule"));
+        return $this->cachedGet($accessToken, "/loans/{$loanId}/schedule");
     }
 
     public function createSurcharge(string $accessToken, int $loanId, float $amount, ?string $reason = null): array
     {
-        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . "/loans/{$loanId}/surcharge", [
+        return $this->mutate(fn () => $this->client($accessToken)->post($this->baseUrl . "/loans/{$loanId}/surcharge", [
             'amount' => $amount,
             'reason' => $reason,
         ]));
@@ -348,12 +418,12 @@ class MyBankApi
 
     public function listSurcharges(string $accessToken, int $loanId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/loans/{$loanId}/surcharges"));
+        return $this->cachedGet($accessToken, "/loans/{$loanId}/surcharges");
     }
 
     public function paySurcharge(string $accessToken, int $loanId, int $surchargeId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . "/loans/{$loanId}/surcharges/{$surchargeId}/pay"));
+        return $this->mutate(fn () => $this->client($accessToken)->post($this->baseUrl . "/loans/{$loanId}/surcharges/{$surchargeId}/pay"));
     }
 
     // =========================
@@ -362,16 +432,16 @@ class MyBankApi
 
     public function createPayment(string $accessToken, array $payload): array
     {
-        return $this->send(fn () => $this->client($accessToken)->post($this->baseUrl . '/payments', $payload));
+        return $this->mutate(fn () => $this->client($accessToken)->post($this->baseUrl . '/payments', $payload));
     }
 
     public function listPaymentsByLoan(string $accessToken, int $loanId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/payments/by-loan/{$loanId}"));
+        return $this->cachedGet($accessToken, "/payments/by-loan/{$loanId}");
     }
 
     public function listPaymentsByClient(string $accessToken, int $clientId): array
     {
-        return $this->send(fn () => $this->client($accessToken)->get($this->baseUrl . "/payments/by-client/{$clientId}"));
+        return $this->cachedGet($accessToken, "/payments/by-client/{$clientId}");
     }
 }

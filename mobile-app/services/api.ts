@@ -10,6 +10,14 @@ export interface UserMe {
   is_active: boolean;
 }
 
+export interface GuarantorInfo {
+  id?: number;
+  full_name: string;
+  phone?: string | null;
+  address?: string | null;
+  marital_status?: string | null;
+}
+
 export interface ClientItem {
   id: number;
   client_number: string;
@@ -21,6 +29,11 @@ export interface ClientItem {
   birth_date?: string;
   occupation?: string;
   monthly_income?: number | string;
+  guarantor?: GuarantorInfo | null;
+  guarantor_full_name?: string | null;
+  guarantor_phone?: string | null;
+  guarantor_address?: string | null;
+  guarantor_marital_status?: string | null;
 }
 
 export interface LoanItem {

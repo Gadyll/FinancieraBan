@@ -4,41 +4,38 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Panel administrativo FinancieraBan - Gestión financiera">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'MYBANK Admin')</title>
-    {{-- Fuente cargada sin media="print" para eliminar el parpadeo/reflujo al cambiar de pestaña --}}
+    {{-- Carga asíncrona no bloqueante de tipografía para First Paint instantáneo (0 ms bloqueo de red externa) --}}
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap">
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap"></noscript>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
         #navProgressBar {
             position: fixed; top: 0; left: 0; height: 3px; width: 0;
             background: linear-gradient(90deg, #0db88a, #7fffd4, #ffd580);
-            z-index: 9999; opacity: 0; pointer-events: none;
-            transition: width .22s ease, opacity .15s ease;
+            z-index: 99999; opacity: 0; pointer-events: none;
+            transition: width .16s ease, opacity .14s ease;
         }
     </style>
-    {{-- Prerender/Prefetch nativo al pasar el cursor por las pestañas para transición instantánea --}}
-    <script type="speculationrules">
-    {
-      "prerender": [
-        {
-          "where": { "selector_matches": ".nav-links a:not(.active)" },
-          "eagerness": "moderate"
-        }
-      ],
-      "prefetch": [
-        {
-          "where": { "selector_matches": "a.btn[href]:not([target='_blank']), .breadcrumb a[href]" },
-          "eagerness": "moderate"
-        }
-      ]
-    }
+    <script>
+        // Ciclo de vida limpio para scripts de cada vista durante navegación instantánea SPA/Turbo
+        window.__mybCleanupCtrl = new AbortController();
+        window.__mybPageSignal  = window.__mybCleanupCtrl.signal;
+        window.__mybOnReady     = function(fn) {
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', fn, { once: true });
+            } else {
+                fn();
+            }
+        };
     </script>
-    @stack('styles')
 </head>
 <body>
 <div id="navProgressBar"></div>
+<div id="mybPageStyles">@stack('styles')</div>
 
 {{-- ══════════════ TOPBAR ══════════════ --}}
 <header class="topbar">
@@ -160,7 +157,7 @@
 </header>
 
 {{-- ══════════════ MAIN ══════════════ --}}
-<main class="page">
+<main class="page" id="mybPageMain">
     <div class="container">
         @if(session('ok'))
             <div style="background: rgba(18,169,138,.1); border: 1px solid rgba(18,169,138,.3); color: #0e8568; padding: .75rem 1rem; border-radius: 8px; margin-bottom: 1.5rem; font-size: .9rem; font-weight: 600;">
@@ -180,7 +177,7 @@
     </div>
 </main>
 
-@stack('scripts')
+<div id="mybPageScripts">@stack('scripts')</div>
 <div id="toastContainer" class="toast-container"></div>
 <div id="drawerBackdrop" class="drawer-backdrop"></div>
 
@@ -265,30 +262,380 @@ function revertConfirmButton(btn) {
         });
     }
 
-    // Prefetch ligero en hover (fallback para navegadores sin Speculation Rules) + feedback inmediato en pestañas
-    const prefetchedUrls = new Set();
+    // ══════════════════════════════════════════════════════════════════
+    // MyBankTurbo: Navegación SPA Instantánea (< 10 ms en pestañas cacheadas)
+    // - Sin recarga completa del navegador ni parpadeo del Topbar/CSS
+    // - Caché en memoria Stale-While-Revalidate + Prefetch secuencial (1 a la vez, nunca satura PHP)
+    // - Cancelación inmediata (AbortController) e invalidación total en cualquier POST/PATCH/DELETE
+    // ══════════════════════════════════════════════════════════════════
     const navProgress = document.getElementById('navProgressBar');
-    document.querySelectorAll('.nav-links a').forEach(link => {
-        link.addEventListener('pointerenter', () => {
-            const href = link.href;
-            if (!href || link.classList.contains('active') || prefetchedUrls.has(href)) return;
-            prefetchedUrls.add(href);
-            const pf = document.createElement('link');
-            pf.rel = 'prefetch';
-            pf.href = href;
-            pf.as = 'document';
-            document.head.appendChild(pf);
-        }, { passive: true });
+    const pageCache = new Map(); // url -> { html, ts }
+    const CACHE_MAX_AGE_MS = 25000;
+    const CACHE_STALE_MS   = 7000;
+    const CACHE_MAX_ITEMS  = 16;
 
-        link.addEventListener('click', (ev) => {
-            if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-            document.querySelectorAll('.nav-links a.active').forEach(a => a.classList.remove('active'));
-            link.classList.add('active');
-            if (navProgress) {
-                navProgress.style.opacity = '1';
-                navProgress.style.width = '72%';
-            }
+    let activeNavAbort = null;
+    let activePrefetchAbort = null;
+    let prefetchBusy = false;
+    const prefetchQueue = [];
+
+    function startProgress() {
+        if (!navProgress) return;
+        navProgress.style.transition = 'none';
+        navProgress.style.width = '18%';
+        navProgress.style.opacity = '1';
+        requestAnimationFrame(() => {
+            navProgress.style.transition = 'width .22s ease, opacity .15s ease';
+            navProgress.style.width = '76%';
         });
+    }
+
+    function finishProgress() {
+        if (!navProgress) return;
+        navProgress.style.width = '100%';
+        setTimeout(() => {
+            navProgress.style.opacity = '0';
+            setTimeout(() => { navProgress.style.width = '0'; }, 140);
+        }, 90);
+    }
+
+    function normalizeCacheKey(rawUrl) {
+        try {
+            const u = new URL(rawUrl, window.location.origin);
+            u.hash = '';
+            return u.href;
+        } catch {
+            return rawUrl;
+        }
+    }
+
+    function storeCache(url, html) {
+        const key = normalizeCacheKey(url);
+        if (pageCache.has(key)) pageCache.delete(key);
+        pageCache.set(key, { html, ts: Date.now() });
+        if (pageCache.size > CACHE_MAX_ITEMS) {
+            const oldestKey = pageCache.keys().next().value;
+            pageCache.delete(oldestKey);
+        }
+    }
+
+    function clearTurboCache() {
+        pageCache.clear();
+        prefetchQueue.length = 0;
+        if (activePrefetchAbort) {
+            activePrefetchAbort.abort();
+            activePrefetchAbort = null;
+        }
+    }
+    window.MyBankTurbo = { clearCache: clearTurboCache };
+
+    // Si venimos de una redirección tras POST/PATCH/DELETE, asegurar caché limpia
+    try {
+        if (sessionStorage.getItem('myb_invalidate_turbo') === '1') {
+            sessionStorage.removeItem('myb_invalidate_turbo');
+            clearTurboCache();
+        }
+    } catch {}
+
+    function updateNavActiveTab(targetUrl) {
+        let pathname = '/';
+        try { pathname = new URL(targetUrl, window.location.origin).pathname; } catch {}
+        document.querySelectorAll('.nav-links a').forEach(a => {
+            let linkPath = '';
+            try { linkPath = new URL(a.href, window.location.origin).pathname; } catch {}
+            if (!linkPath) return;
+            const isMatch = (linkPath === '/dashboard')
+                ? pathname === '/dashboard'
+                : (pathname === linkPath || pathname.startsWith(linkPath + '/'));
+            a.classList.toggle('active', isMatch);
+        });
+        if (nav) nav.classList.remove('open');
+    }
+
+    function isTurboEligibleLink(a) {
+        if (!a || !a.href) return false;
+        if (a.target && a.target !== '_self') return false;
+        if (a.hasAttribute('download') || a.hasAttribute('data-no-turbo')) return false;
+        let u;
+        try { u = new URL(a.href, window.location.origin); } catch { return false; }
+        if (u.origin !== window.location.origin) return false;
+        if (u.pathname.startsWith('/logout') || u.pathname.includes('/ticket')) return false;
+        if (u.pathname === window.location.pathname && u.search === window.location.search && u.hash) return false;
+        return true;
+    }
+
+    function executeScriptsInContainer(container) {
+        if (!container) return;
+        const scripts = Array.from(container.querySelectorAll('script'));
+        scripts.forEach(oldScript => {
+            const fresh = document.createElement('script');
+            Array.from(oldScript.attributes).forEach(attr => fresh.setAttribute(attr.name, attr.value));
+            fresh.textContent = oldScript.textContent;
+            oldScript.parentNode.replaceChild(fresh, oldScript);
+        });
+    }
+
+    function renderHtmlDocument(htmlText, finalUrl, pushHistory, isSilentRevalidate) {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(htmlText, 'text/html');
+        const newMain    = doc.getElementById('mybPageMain');
+        const newStyles  = doc.getElementById('mybPageStyles');
+        const newScripts = doc.getElementById('mybPageScripts');
+
+        if (!newMain) {
+            if (!isSilentRevalidate) window.location.href = finalUrl;
+            return false;
+        }
+
+        // Si es revalidación silenciosa en segundo plano y el usuario tiene un drawer abierto o está escribiendo, no tocar el DOM activo
+        if (isSilentRevalidate) {
+            const activeEl = document.activeElement;
+            const userTyping = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT');
+            const drawerOpen = document.querySelector('.drawer.open');
+            if (userTyping || drawerOpen) return false;
+            const curMain = document.getElementById('mybPageMain');
+            if (curMain && curMain.innerHTML === newMain.innerHTML) return false;
+        }
+
+        // 1. Limpiar listeners de nivel documento de la vista anterior
+        if (window.__mybCleanupCtrl) {
+            window.__mybCleanupCtrl.abort();
+        }
+        window.__mybCleanupCtrl = new AbortController();
+        window.__mybPageSignal  = window.__mybCleanupCtrl.signal;
+
+        // 2. Cerrar drawers/backdrops abiertos al cambiar de página
+        if (!isSilentRevalidate) {
+            document.querySelectorAll('.drawer.open').forEach(d => d.classList.remove('open'));
+            const bd = document.getElementById('drawerBackdrop');
+            if (bd) bd.classList.remove('show');
+        }
+
+        // 3. Sincronizar CSRF token y <title>
+        const newCsrf = doc.querySelector('meta[name="csrf-token"]');
+        const curCsrf = document.querySelector('meta[name="csrf-token"]');
+        if (newCsrf && curCsrf) curCsrf.setAttribute('content', newCsrf.getAttribute('content') || '');
+        if (doc.title) document.title = doc.title;
+
+        // 4. Intercambiar estilos, contenido principal y scripts de la vista
+        const curStyles  = document.getElementById('mybPageStyles');
+        const curMain    = document.getElementById('mybPageMain');
+        const curScripts = document.getElementById('mybPageScripts');
+
+        if (curStyles)  curStyles.innerHTML  = newStyles  ? newStyles.innerHTML  : '';
+        if (curMain)    curMain.innerHTML    = newMain.innerHTML;
+        if (curScripts) curScripts.innerHTML = newScripts ? newScripts.innerHTML : '';
+
+        updateNavActiveTab(finalUrl);
+
+        if (pushHistory && normalizeCacheKey(window.location.href) !== normalizeCacheKey(finalUrl)) {
+            window.history.pushState({ turbo: true, url: finalUrl }, doc.title || '', finalUrl);
+        }
+
+        if (!isSilentRevalidate) {
+            window.scrollTo(0, 0);
+        }
+
+        // 5. Ejecutar scripts de la nueva vista (inline en main + @stack('scripts'))
+        executeScriptsInContainer(curMain);
+        executeScriptsInContainer(curScripts);
+
+        return true;
+    }
+
+    async function fetchTurboHtml(targetUrl, signal, isRevalidate) {
+        const resp = await fetch(targetUrl, {
+            method: 'GET',
+            credentials: 'same-origin',
+            signal,
+            headers: {
+                'Accept': 'text/html, application/xhtml+xml',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-MyBank-Turbo': '1',
+                ...(isRevalidate ? { 'X-MyBank-Revalidate': '1' } : {}),
+            },
+        });
+        const finalUrl = resp.url || targetUrl;
+        if (finalUrl.includes('/login')) {
+            window.location.href = finalUrl;
+            return null;
+        }
+        if (!resp.ok) return null;
+        const html = await resp.text();
+        return { html, finalUrl };
+    }
+
+    async function navigateTurbo(targetUrl, pushHistory = true) {
+        const key = normalizeCacheKey(targetUrl);
+
+        // Cancelar cualquier prefetch o navegación previa en vuelo para no encolar peticiones en PHP
+        if (activePrefetchAbort) {
+            activePrefetchAbort.abort();
+            activePrefetchAbort = null;
+        }
+        if (activeNavAbort) {
+            activeNavAbort.abort();
+            activeNavAbort = null;
+        }
+
+        updateNavActiveTab(targetUrl);
+
+        const cached = pageCache.get(key);
+        const now = Date.now();
+
+        // HIT EN MEMORIA: Transición instantánea en < 5 ms!
+        if (cached && (now - cached.ts) < CACHE_MAX_AGE_MS) {
+            renderHtmlDocument(cached.html, targetUrl, pushHistory, false);
+
+            // Si la copia tiene > 7 s, revalidar silenciosamente en segundo plano
+            if ((now - cached.ts) > CACHE_STALE_MS) {
+                const bgCtrl = new AbortController();
+                activePrefetchAbort = bgCtrl;
+                fetchTurboHtml(targetUrl, bgCtrl.signal, true)
+                    .then(res => {
+                        if (!res) return;
+                        storeCache(res.finalUrl, res.html);
+                        if (normalizeCacheKey(window.location.href) === normalizeCacheKey(res.finalUrl)) {
+                            renderHtmlDocument(res.html, res.finalUrl, false, true);
+                        }
+                    })
+                    .catch(() => {});
+            }
+            return;
+        }
+
+        // MISS: Navegación por fetch reutilizando conexión HTTP keep-alive sin recargar layout
+        startProgress();
+        const navCtrl = new AbortController();
+        activeNavAbort = navCtrl;
+
+        try {
+            const res = await fetchTurboHtml(targetUrl, navCtrl.signal, false);
+            if (!res) {
+                if (!navCtrl.signal.aborted) window.location.href = targetUrl;
+                return;
+            }
+            storeCache(res.finalUrl, res.html);
+            renderHtmlDocument(res.html, res.finalUrl, pushHistory, false);
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            window.location.href = targetUrl;
+        } finally {
+            if (activeNavAbort === navCtrl) {
+                activeNavAbort = null;
+                finishProgress();
+            }
+        }
+    }
+
+    // Cola de Prefetch estrictamente secuencial (1 petición a la vez, nunca compite con clicks reales)
+    async function drainPrefetchQueue() {
+        if (prefetchBusy || activeNavAbort) return;
+        prefetchBusy = true;
+        while (prefetchQueue.length > 0 && !activeNavAbort) {
+            const nextUrl = prefetchQueue.shift();
+            const key = normalizeCacheKey(nextUrl);
+            const cached = pageCache.get(key);
+            if (cached && (Date.now() - cached.ts) < CACHE_MAX_AGE_MS) continue;
+
+            const ctrl = new AbortController();
+            activePrefetchAbort = ctrl;
+            try {
+                const res = await fetchTurboHtml(nextUrl, ctrl.signal, false);
+                if (res && res.html) {
+                    storeCache(res.finalUrl, res.html);
+                }
+            } catch {
+                // Cancelado por click del usuario o red ocupada
+                break;
+            } finally {
+                if (activePrefetchAbort === ctrl) activePrefetchAbort = null;
+            }
+            // Pequeña pausa para dejar libre el hilo del servidor entre prefetches
+            await new Promise(r => setTimeout(r, 120));
+        }
+        prefetchBusy = false;
+    }
+
+    function enqueuePrefetch(url, highPriority = false) {
+        const key = normalizeCacheKey(url);
+        if (key === normalizeCacheKey(window.location.href)) return;
+        const cached = pageCache.get(key);
+        if (cached && (Date.now() - cached.ts) < CACHE_MAX_AGE_MS) return;
+
+        const existingIdx = prefetchQueue.indexOf(key);
+        if (existingIdx !== -1) prefetchQueue.splice(existingIdx, 1);
+
+        if (highPriority) {
+            prefetchQueue.unshift(key);
+        } else {
+            prefetchQueue.push(key);
+        }
+        drainPrefetchQueue();
+    }
+
+    // Guardar la página inicial actual en caché de memoria inmediatamente
+    storeCache(window.location.href, document.documentElement.outerHTML);
+
+    // Pre-calentar en segundo plano las pestañas principales una por una tras estabilizarse la carga inicial
+    setTimeout(() => {
+        document.querySelectorAll('.nav-links a:not(.active)').forEach(a => {
+            if (isTurboEligibleLink(a)) enqueuePrefetch(a.href, false);
+        });
+    }, 650);
+
+    // Prefetch prioritario apenas el cursor entra o presiona un enlace interno
+    let hoverTimer = null;
+    document.addEventListener('pointerover', (e) => {
+        const a = e.target.closest('a[href]');
+        if (!isTurboEligibleLink(a)) return;
+        clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(() => enqueuePrefetch(a.href, true), 55);
+    }, { passive: true });
+
+    document.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        const a = e.target.closest('a[href]');
+        if (isTurboEligibleLink(a)) enqueuePrefetch(a.href, true);
+    }, { passive: true });
+
+    // Interceptar clicks en enlaces internos para cambio instantáneo sin recarga
+    document.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const a = e.target.closest('a[href]');
+        if (!isTurboEligibleLink(a)) return;
+        e.preventDefault();
+        navigateTurbo(a.href, true);
+    });
+
+    // Interceptar formularios: GET navega vía Turbo; POST/PATCH/DELETE invalida toda la caché de inmediato
+    document.addEventListener('submit', (e) => {
+        if (e.defaultPrevented) return;
+        const form = e.target;
+        if (!form || form.tagName !== 'FORM' || form.hasAttribute('data-no-turbo')) return;
+        const method = (form.getAttribute('method') || 'GET').toUpperCase();
+        if (method === 'GET') {
+            let actionUrl;
+            try { actionUrl = new URL(form.action || window.location.href, window.location.origin); } catch { return; }
+            if (actionUrl.origin !== window.location.origin) return;
+            e.preventDefault();
+            const fd = new FormData(form);
+            const params = new URLSearchParams();
+            for (const [k, v] of fd.entries()) {
+                if (typeof v === 'string') params.append(k, v);
+            }
+            actionUrl.search = params.toString();
+            navigateTurbo(actionUrl.href, true);
+        } else {
+            clearTurboCache();
+            try { sessionStorage.setItem('myb_invalidate_turbo', '1'); } catch {}
+            startProgress();
+        }
+    });
+
+    // Soporte completo para botones Atrás / Adelante del navegador
+    window.addEventListener('popstate', () => {
+        navigateTurbo(window.location.href, false);
     });
     window.addEventListener('pageshow', () => {
         if (navProgress) {
@@ -366,7 +713,12 @@ function revertConfirmButton(btn) {
                 // Forzar el envío si es un botón type="submit"
                 if (confirmBtn.type === 'submit') {
                     const form = confirmBtn.closest('form');
-                    if (form) form.submit();
+                    if (form) {
+                        clearTurboCache();
+                        try { sessionStorage.setItem('myb_invalidate_turbo', '1'); } catch {}
+                        startProgress();
+                        form.submit();
+                    }
                 }
             }
         }

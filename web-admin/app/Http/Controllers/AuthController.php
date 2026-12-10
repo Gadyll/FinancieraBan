@@ -8,6 +8,13 @@ use Illuminate\Http\Request;
 
 class AuthController extends Controller
 {
+    public function home()
+    {
+        return session('mybank_access_token')
+            ? redirect()->route('dashboard')
+            : redirect()->route('login');
+    }
+
     public function showLogin()
     {
         if (session('mybank_access_token') && session('mybank_user')) {

@@ -180,11 +180,49 @@ export default function ClientDetailScreen() {
 
           <View style={styles.infoRow}>
             <Ionicons name="call" size={16} color="#1a6fcf" />
-            <Text style={styles.infoText}>{client.phone}</Text>
+            <Text style={styles.infoText}>{client.phone || 'No registrado'}</Text>
           </View>
           <View style={styles.infoRow}>
             <Ionicons name="location" size={16} color="#64748b" />
-            <Text style={styles.infoText}>{client.address}</Text>
+            <Text style={styles.infoText}>{client.address || 'No registrada'}</Text>
+          </View>
+          {client.marital_status ? (
+            <View style={styles.infoRow}>
+              <Ionicons name="people-outline" size={16} color="#64748b" />
+              <Text style={styles.infoText}>Estado civil: {client.marital_status}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* Datos del Aval */}
+        <View style={styles.loanCard}>
+          <View style={styles.loanCardHeader}>
+            <Ionicons name="shield-checkmark-outline" size={20} color="#d97706" />
+            <Text style={styles.loanCardTitle}>Datos del Aval</Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Ionicons name="person-outline" size={16} color="#d97706" />
+            <Text style={styles.infoText}>
+              Nombre: {client.guarantor?.full_name || client.guarantor_full_name || 'No registrado'}
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Ionicons name="call-outline" size={16} color="#1a6fcf" />
+            <Text style={styles.infoText}>
+              Teléfono: {client.guarantor?.phone || client.guarantor_phone || 'No registrado'}
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Ionicons name="location-outline" size={16} color="#64748b" />
+            <Text style={styles.infoText}>
+              Dirección: {client.guarantor?.address || client.guarantor_address || 'No registrada'}
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Ionicons name="heart-outline" size={16} color="#64748b" />
+            <Text style={styles.infoText}>
+              Estado civil: {client.guarantor?.marital_status || client.guarantor_marital_status || 'No registrado'}
+            </Text>
           </View>
         </View>
 

@@ -54,11 +54,22 @@
     $occupation = $client['occupation']    ?? null;
     $income     = $client['monthly_income'] ?? null;
     $initials   = mb_strtoupper(mb_substr($fullName,0,1));
-    $guarantor  = is_array($client['guarantor'] ?? null) ? $client['guarantor'] : [];
-    $gName      = $guarantor['full_name']      ?? ($client['guarantor_full_name']      ?? '—');
-    $gAddr      = $guarantor['address']        ?? ($client['guarantor_address']        ?? '—');
-    $gPhone     = $guarantor['phone']          ?? ($client['guarantor_phone']          ?? '—');
-    $gMarital   = $guarantor['marital_status'] ?? ($client['guarantor_marital_status'] ?? '—');
+    $guarantor  = is_array($guarantor ?? null)
+        ? $guarantor
+        : (is_array($client['guarantor'] ?? null) ? $client['guarantor'] : []);
+    $pickVal = static function (...$candidates): string {
+        foreach ($candidates as $val) {
+            if ($val !== null && trim((string) $val) !== '') {
+                return trim((string) $val);
+            }
+        }
+        return 'No registrado';
+    };
+    $gName      = $pickVal($guarantor['full_name'] ?? null, $client['guarantor_full_name'] ?? null);
+    $gAddr      = $pickVal($guarantor['address'] ?? null, $client['guarantor_address'] ?? null);
+    $gPhone     = $pickVal($guarantor['phone'] ?? null, $client['guarantor_phone'] ?? null);
+    $gMarital   = $pickVal($guarantor['marital_status'] ?? null, $client['guarantor_marital_status'] ?? null);
+    $hasGuarantor = ($gName !== 'No registrado');
     $hasLoan    = !is_null($activeLoan);
     $lStatus    = $activeLoan['status'] ?? '';
     $lStatusCls = match($lStatus){ 'ACTIVE'=>'badge-blue','PAID'=>'badge-teal','LATE'=>'badge-red',default=>'badge-gray' };
@@ -147,18 +158,37 @@
     </div>
 
     <div class="card">
-        <div class="card-head" style="background:linear-gradient(135deg,rgba(245,138,0,.08),rgba(245,138,0,.04));border-bottom:2px solid rgba(245,138,0,.18);">
+        <div class="card-head" style="background:linear-gradient(135deg,rgba(245,138,0,.10),rgba(245,138,0,.04));border-bottom:2px solid rgba(245,138,0,.20);display:flex;align-items:center;justify-content:space-between;gap:.5rem;">
             <h2 class="card-title" style="color:var(--orange);">
                 <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                 Datos del Aval
             </h2>
+            @if($hasGuarantor)
+                <span class="badge badge-teal" style="font-size:.72rem;">✓ Registrado</span>
+            @else
+                <span class="badge badge-orange" style="font-size:.72rem;">Sin aval</span>
+            @endif
         </div>
         <div class="card-body">
             <div class="kv">
-                <span class="k">Nombre</span><span class="v">{{ $gName }}</span>
-                <span class="k">Teléfono</span><span class="v">{{ $gPhone }}</span>
+                <span class="k">Nombre completo</span><span class="v">{{ $gName }}</span>
+                <span class="k">Teléfono</span>
+                <span class="v">
+                    @if($gPhone !== 'No registrado')
+                        <a href="tel:{{ $gPhone }}" style="color:var(--blue);text-decoration:none;font-weight:700;">{{ $gPhone }}</a>
+                    @else
+                        <span class="text-muted">{{ $gPhone }}</span>
+                    @endif
+                </span>
                 <span class="k">Dirección</span><span class="v">{{ $gAddr }}</span>
-                <span class="k">Estado civil</span><span class="v">{{ $gMarital }}</span>
+                <span class="k">Estado civil</span>
+                <span class="v">
+                    @if($gMarital !== 'No registrado')
+                        <span class="badge badge-gray" style="font-size:.76rem;">{{ $gMarital }}</span>
+                    @else
+                        <span class="text-muted">{{ $gMarital }}</span>
+                    @endif
+                </span>
             </div>
         </div>
     </div>

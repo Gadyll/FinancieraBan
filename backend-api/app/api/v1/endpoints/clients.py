@@ -510,9 +510,16 @@ def client_dashboard(
 
     ensure_client_access(db, current_user, client_id)
 
+    if client.guarantor is None:
+        guarantor_row = db.query(Guarantor).filter(Guarantor.client_id == client_id).first()
+        if guarantor_row is not None:
+            client.guarantor = guarantor_row
+
+    client_out = ClientOut.model_validate(client)
+
     loans = db.query(Loan).filter(Loan.client_id == client_id).order_by(Loan.id.desc()).all()
     if not loans:
-        return ClientDashboardOut(client=client, loans=[])
+        return ClientDashboardOut(client=client_out, loans=[])
 
     loan_ids = [l.id for l in loans]
 
@@ -598,6 +605,6 @@ def client_dashboard(
             overdue_count=overdue_map.get(loan.id, 0),
         )
 
-        dashboard_items.append(ClientLoanDashboardItem(loan=loan, summary=summary))
+        dashboard_items.append(ClientLoanDashboardItem(loan=LoanOut.model_validate(loan), summary=summary))
 
-    return ClientDashboardOut(client=client, loans=dashboard_items)
+    return ClientDashboardOut(client=client_out, loans=dashboard_items)

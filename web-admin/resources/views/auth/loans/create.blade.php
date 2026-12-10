@@ -1040,7 +1040,7 @@
                     renderClientDropdown(typed, true);
                 }
             }
-        });
+        }, window.__mybPageSignal ? { signal: window.__mybPageSignal } : false);
     }
 
     if (loanForm) {

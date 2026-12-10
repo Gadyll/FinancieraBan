@@ -387,6 +387,10 @@ function applyLocalTimes() {
         } catch(e) {}
     });
 }
-document.addEventListener('DOMContentLoaded', applyLocalTimes);
+if (typeof window.__mybOnReady === 'function') {
+    window.__mybOnReady(applyLocalTimes);
+} else {
+    document.addEventListener('DOMContentLoaded', applyLocalTimes);
+}
 </script>
 @endsection

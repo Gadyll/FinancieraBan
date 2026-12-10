@@ -701,6 +701,13 @@
     </div>
 </div>
 
+@php
+    $formCtx       = old('_form_context');
+    $isCreateError = $errors->any() && ($formCtx === 'create_client' || $errors->has('client_create'));
+    $isEditError   = $errors->any() && ($formCtx === 'edit_client'   || $errors->has('client_update'));
+    $maxAdultBirth = date('Y-m-d', strtotime('-18 years'));
+@endphp
+
 {{-- ── DRAWER: REGISTRAR CLIENTE ── --}}
 <div class="drawer" id="registerClientDrawer">
     <div class="drawer-head">
@@ -710,11 +717,30 @@
             </svg>
             Registrar nuevo cliente
         </h3>
-        <button class="drawer-close" onclick="closeDrawer('registerClientDrawer')">✕</button>
+        <button type="button" class="drawer-close" onclick="closeDrawer('registerClientDrawer')">✕</button>
     </div>
-    <form method="POST" action="{{ route('clients.store') }}" autocomplete="off">
+    <form method="POST" action="{{ route('clients.store') }}" id="registerClientForm" autocomplete="off" novalidate>
         @csrf
-        <div class="drawer-body">
+        <input type="hidden" name="_form_context" value="create_client">
+        <div class="drawer-body" id="registerDrawerBody">
+
+            {{-- Resumen superior de validación sin cerrar el formulario --}}
+            <div id="registerValidationBanner" class="drawer-validation-banner" role="alert" style="{{ $isCreateError ? 'display:block;' : 'display:none;' }}">
+                <div style="font-weight:800;display:flex;align-items:center;gap:.45rem;">
+                    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#e03a3a" stroke-width="2.4" style="flex-shrink:0;">
+                        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                    </svg>
+                    <span>Corrige los campos marcados en rojo para continuar:</span>
+                </div>
+                <ul id="registerValidationList">
+                    @if($isCreateError)
+                        @foreach($errors->all() as $errMsg)
+                            <li>{{ $errMsg }}</li>
+                        @endforeach
+                    @endif
+                </ul>
+            </div>
+
             <div class="form-section">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="8" r="4"/><path stroke-linecap="round" d="M4 20v-1a5 5 0 015-5h6a5 5 0 015 5v1"/>
@@ -724,49 +750,65 @@
 
             <div class="field">
                 <label class="field-label field-required">Nombre completo</label>
-                <input class="field-input" name="full_name" value="{{ old('full_name') }}" maxlength="150" required>
+                <input class="field-input {{ $isCreateError && $errors->has('full_name') ? 'is-invalid' : '' }}"
+                       name="full_name" value="{{ $isCreateError ? old('full_name') : '' }}" maxlength="150" required>
+                <div class="field-error-msg" data-error-for="full_name" style="{{ ($isCreateError && $errors->has('full_name')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('full_name') : '' }}</div>
             </div>
 
             <div class="grid-2">
                 <div class="field">
                     <label class="field-label field-required">Teléfono</label>
-                    <input class="field-input digits-only" name="phone" value="{{ old('phone') }}"
+                    <input class="field-input digits-only {{ $isCreateError && $errors->has('phone') ? 'is-invalid' : '' }}"
+                           name="phone" value="{{ $isCreateError ? old('phone') : '' }}"
                            maxlength="10" inputmode="numeric" required>
-                    <div class="field-hint">10 dígitos</div>
+                    <div class="field-hint">10 dígitos numéricos</div>
+                    <div class="field-error-msg" data-error-for="phone" style="{{ ($isCreateError && $errors->has('phone')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('phone') : '' }}</div>
                 </div>
                 <div class="field">
                     <label class="field-label field-required">Estado civil</label>
-                    <select class="field-input field-select" name="marital_status" required>
+                    <select class="field-input field-select {{ $isCreateError && $errors->has('marital_status') ? 'is-invalid' : '' }}"
+                            name="marital_status" required>
                         <option value="">— Seleccionar —</option>
                         @foreach($maritalOptions as $op)
-                            <option value="{{ $op }}" @selected(old('marital_status') === $op)>{{ $op }}</option>
+                            <option value="{{ $op }}" @selected($isCreateError && old('marital_status') === $op)>{{ $op }}</option>
                         @endforeach
                     </select>
+                    <div class="field-error-msg" data-error-for="marital_status" style="{{ ($isCreateError && $errors->has('marital_status')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('marital_status') : '' }}</div>
                 </div>
             </div>
 
             <div class="field">
                 <label class="field-label field-required">Dirección</label>
-                <input class="field-input" name="address" value="{{ old('address') }}" maxlength="255" required>
+                <input class="field-input {{ $isCreateError && $errors->has('address') ? 'is-invalid' : '' }}"
+                       name="address" value="{{ $isCreateError ? old('address') : '' }}" maxlength="255" required>
+                <div class="field-error-msg" data-error-for="address" style="{{ ($isCreateError && $errors->has('address')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('address') : '' }}</div>
             </div>
 
             <div class="field">
                 <label class="field-label">Nombre del cónyuge</label>
-                <input class="field-input" name="spouse_full_name" value="{{ old('spouse_full_name') }}" maxlength="150">
+                <input class="field-input {{ $isCreateError && $errors->has('spouse_full_name') ? 'is-invalid' : '' }}"
+                       name="spouse_full_name" value="{{ $isCreateError ? old('spouse_full_name') : '' }}" maxlength="150">
+                <div class="field-error-msg" data-error-for="spouse_full_name" style="{{ ($isCreateError && $errors->has('spouse_full_name')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('spouse_full_name') : '' }}</div>
             </div>
 
             <div class="grid-3">
                 <div class="field">
                     <label class="field-label">Fecha nacimiento</label>
-                    <input class="field-input" type="date" name="birth_date" value="{{ old('birth_date') }}" max="{{ date('Y-m-d', strtotime('-18 years')) }}">
+                    <input class="field-input {{ $isCreateError && $errors->has('birth_date') ? 'is-invalid' : '' }}"
+                           type="date" name="birth_date" value="{{ $isCreateError ? old('birth_date') : '' }}" max="{{ $maxAdultBirth }}">
+                    <div class="field-error-msg" data-error-for="birth_date" style="{{ ($isCreateError && $errors->has('birth_date')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('birth_date') : '' }}</div>
                 </div>
                 <div class="field">
                     <label class="field-label">Ocupación</label>
-                    <input class="field-input" name="occupation" value="{{ old('occupation') }}" maxlength="100">
+                    <input class="field-input {{ $isCreateError && $errors->has('occupation') ? 'is-invalid' : '' }}"
+                           name="occupation" value="{{ $isCreateError ? old('occupation') : '' }}" maxlength="100">
+                    <div class="field-error-msg" data-error-for="occupation" style="{{ ($isCreateError && $errors->has('occupation')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('occupation') : '' }}</div>
                 </div>
                 <div class="field">
                     <label class="field-label">Ingreso mensual</label>
-                    <input class="field-input" type="number" name="monthly_income" value="{{ old('monthly_income') }}" min="0" step="100">
+                    <input class="field-input {{ $isCreateError && $errors->has('monthly_income') ? 'is-invalid' : '' }}"
+                           type="number" name="monthly_income" value="{{ $isCreateError ? old('monthly_income') : '' }}" min="0" step="100">
+                    <div class="field-error-msg" data-error-for="monthly_income" style="{{ ($isCreateError && $errors->has('monthly_income')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('monthly_income') : '' }}</div>
                 </div>
             </div>
 
@@ -779,28 +821,37 @@
 
             <div class="field">
                 <label class="field-label field-required">Nombre completo del aval</label>
-                <input class="field-input" name="guarantor_full_name" value="{{ old('guarantor_full_name') }}" maxlength="150" required>
+                <input class="field-input {{ $isCreateError && $errors->has('guarantor_full_name') ? 'is-invalid' : '' }}"
+                       name="guarantor_full_name" value="{{ $isCreateError ? old('guarantor_full_name') : '' }}" maxlength="150" required>
+                <div class="field-error-msg" data-error-for="guarantor_full_name" style="{{ ($isCreateError && $errors->has('guarantor_full_name')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('guarantor_full_name') : '' }}</div>
             </div>
 
             <div class="field">
                 <label class="field-label field-required">Dirección del aval</label>
-                <input class="field-input" name="guarantor_address" value="{{ old('guarantor_address') }}" maxlength="255" required>
+                <input class="field-input {{ $isCreateError && $errors->has('guarantor_address') ? 'is-invalid' : '' }}"
+                       name="guarantor_address" value="{{ $isCreateError ? old('guarantor_address') : '' }}" maxlength="255" required>
+                <div class="field-error-msg" data-error-for="guarantor_address" style="{{ ($isCreateError && $errors->has('guarantor_address')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('guarantor_address') : '' }}</div>
             </div>
 
             <div class="grid-2">
                 <div class="field">
                     <label class="field-label field-required">Teléfono del aval</label>
-                    <input class="field-input digits-only" name="guarantor_phone" value="{{ old('guarantor_phone') }}"
+                    <input class="field-input digits-only {{ $isCreateError && $errors->has('guarantor_phone') ? 'is-invalid' : '' }}"
+                           name="guarantor_phone" value="{{ $isCreateError ? old('guarantor_phone') : '' }}"
                            maxlength="10" inputmode="numeric" required>
+                    <div class="field-hint">10 dígitos numéricos</div>
+                    <div class="field-error-msg" data-error-for="guarantor_phone" style="{{ ($isCreateError && $errors->has('guarantor_phone')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('guarantor_phone') : '' }}</div>
                 </div>
                 <div class="field">
                     <label class="field-label field-required">Estado civil del aval</label>
-                    <select class="field-input field-select" name="guarantor_marital_status" required>
+                    <select class="field-input field-select {{ $isCreateError && $errors->has('guarantor_marital_status') ? 'is-invalid' : '' }}"
+                            name="guarantor_marital_status" required>
                         <option value="">— Seleccionar —</option>
                         @foreach($maritalOptions as $op)
-                            <option value="{{ $op }}" @selected(old('guarantor_marital_status') === $op)>{{ $op }}</option>
+                            <option value="{{ $op }}" @selected($isCreateError && old('guarantor_marital_status') === $op)>{{ $op }}</option>
                         @endforeach
                     </select>
+                    <div class="field-error-msg" data-error-for="guarantor_marital_status" style="{{ ($isCreateError && $errors->has('guarantor_marital_status')) ? 'display:flex;' : 'display:none;' }}">{{ $isCreateError ? $errors->first('guarantor_marital_status') : '' }}</div>
                 </div>
             </div>
         </div>
@@ -815,11 +866,30 @@
 <div class="drawer" id="editClientDrawer">
     <div class="drawer-head">
         <h3 class="drawer-title">✏️ Editar cliente</h3>
-        <button class="drawer-close" onclick="closeDrawer('editClientDrawer')">✕</button>
+        <button type="button" class="drawer-close" onclick="closeDrawer('editClientDrawer')">✕</button>
     </div>
-    <form method="POST" id="editForm" action="" autocomplete="off">
+    <form method="POST" id="editForm" action="{{ $isEditError && old('_edit_client_id') ? url('/clients/' . old('_edit_client_id')) : '' }}" autocomplete="off" novalidate>
         @csrf @method('PATCH')
-        <div class="drawer-body">
+        <input type="hidden" name="_form_context" value="edit_client">
+        <input type="hidden" name="_edit_client_id" id="e_client_id" value="{{ $isEditError ? old('_edit_client_id') : '' }}">
+        <div class="drawer-body" id="editDrawerBody">
+
+            <div id="editValidationBanner" class="drawer-validation-banner" role="alert" style="{{ $isEditError ? 'display:block;' : 'display:none;' }}">
+                <div style="font-weight:800;display:flex;align-items:center;gap:.45rem;">
+                    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="#e03a3a" stroke-width="2.4" style="flex-shrink:0;">
+                        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                    </svg>
+                    <span>Corrige los campos marcados en rojo para guardar:</span>
+                </div>
+                <ul id="editValidationList">
+                    @if($isEditError)
+                        @foreach($errors->all() as $errMsg)
+                            <li>{{ $errMsg }}</li>
+                        @endforeach
+                    @endif
+                </ul>
+            </div>
+
             <div class="form-section">
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="8" r="4"/><path stroke-linecap="round" d="M4 20v-1a5 5 0 015-5h6a5 5 0 015 5v1"/>
@@ -829,47 +899,64 @@
 
             <div class="field">
                 <label class="field-label field-required">Nombre completo</label>
-                <input class="field-input" id="e_full_name" name="full_name" maxlength="150" required>
+                <input class="field-input {{ $isEditError && $errors->has('full_name') ? 'is-invalid' : '' }}"
+                       id="e_full_name" name="full_name" value="{{ $isEditError ? old('full_name') : '' }}" maxlength="150" required>
+                <div class="field-error-msg" data-error-for="full_name" style="{{ ($isEditError && $errors->has('full_name')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('full_name') : '' }}</div>
             </div>
 
             <div class="grid-2">
                 <div class="field">
                     <label class="field-label field-required">Teléfono</label>
-                    <input class="field-input digits-only" id="e_phone" name="phone" maxlength="10" required>
+                    <input class="field-input digits-only {{ $isEditError && $errors->has('phone') ? 'is-invalid' : '' }}"
+                           id="e_phone" name="phone" value="{{ $isEditError ? old('phone') : '' }}" maxlength="10" inputmode="numeric" required>
+                    <div class="field-error-msg" data-error-for="phone" style="{{ ($isEditError && $errors->has('phone')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('phone') : '' }}</div>
                 </div>
                 <div class="field">
                     <label class="field-label field-required">Estado civil</label>
-                    <select class="field-input field-select" id="e_marital" name="marital_status" required>
+                    <select class="field-input field-select {{ $isEditError && $errors->has('marital_status') ? 'is-invalid' : '' }}"
+                            id="e_marital" name="marital_status" required>
+                        <option value="">— Seleccionar —</option>
                         @foreach($maritalOptions as $opt)
-                            <option value="{{ $opt }}">{{ $opt }}</option>
+                            <option value="{{ $opt }}" @selected($isEditError && old('marital_status') === $opt)>{{ $opt }}</option>
                         @endforeach
                     </select>
+                    <div class="field-error-msg" data-error-for="marital_status" style="{{ ($isEditError && $errors->has('marital_status')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('marital_status') : '' }}</div>
                 </div>
             </div>
 
             <div class="field">
                 <label class="field-label field-required">Dirección</label>
-                <input class="field-input" id="e_address" name="address" maxlength="255" required>
+                <input class="field-input {{ $isEditError && $errors->has('address') ? 'is-invalid' : '' }}"
+                       id="e_address" name="address" value="{{ $isEditError ? old('address') : '' }}" maxlength="255" required>
+                <div class="field-error-msg" data-error-for="address" style="{{ ($isEditError && $errors->has('address')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('address') : '' }}</div>
             </div>
 
             <div class="grid-3">
                 <div class="field">
                     <label class="field-label">Cónyuge</label>
-                    <input class="field-input" id="e_spouse" name="spouse_full_name" maxlength="150">
+                    <input class="field-input {{ $isEditError && $errors->has('spouse_full_name') ? 'is-invalid' : '' }}"
+                           id="e_spouse" name="spouse_full_name" value="{{ $isEditError ? old('spouse_full_name') : '' }}" maxlength="150">
+                    <div class="field-error-msg" data-error-for="spouse_full_name" style="{{ ($isEditError && $errors->has('spouse_full_name')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('spouse_full_name') : '' }}</div>
                 </div>
                 <div class="field">
                     <label class="field-label">Ocupación</label>
-                    <input class="field-input" id="e_occupation" name="occupation" maxlength="100">
+                    <input class="field-input {{ $isEditError && $errors->has('occupation') ? 'is-invalid' : '' }}"
+                           id="e_occupation" name="occupation" value="{{ $isEditError ? old('occupation') : '' }}" maxlength="100">
+                    <div class="field-error-msg" data-error-for="occupation" style="{{ ($isEditError && $errors->has('occupation')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('occupation') : '' }}</div>
                 </div>
                 <div class="field">
                     <label class="field-label">Fecha nacimiento</label>
-                    <input class="field-input" type="date" id="e_birth" name="birth_date">
+                    <input class="field-input {{ $isEditError && $errors->has('birth_date') ? 'is-invalid' : '' }}"
+                           type="date" id="e_birth" name="birth_date" value="{{ $isEditError ? old('birth_date') : '' }}" max="{{ $maxAdultBirth }}">
+                    <div class="field-error-msg" data-error-for="birth_date" style="{{ ($isEditError && $errors->has('birth_date')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('birth_date') : '' }}</div>
                 </div>
             </div>
 
             <div class="field">
                 <label class="field-label">Ingreso mensual</label>
-                <input class="field-input" type="number" step="0.01" id="e_income" name="monthly_income" min="0">
+                <input class="field-input {{ $isEditError && $errors->has('monthly_income') ? 'is-invalid' : '' }}"
+                       type="number" step="0.01" id="e_income" name="monthly_income" value="{{ $isEditError ? old('monthly_income') : '' }}" min="0">
+                <div class="field-error-msg" data-error-for="monthly_income" style="{{ ($isEditError && $errors->has('monthly_income')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('monthly_income') : '' }}</div>
             </div>
 
             <div class="form-section">
@@ -881,26 +968,35 @@
 
             <div class="field">
                 <label class="field-label field-required">Nombre completo del aval</label>
-                <input class="field-input" id="e_gname" name="guarantor_full_name" maxlength="150" required>
+                <input class="field-input {{ $isEditError && $errors->has('guarantor_full_name') ? 'is-invalid' : '' }}"
+                       id="e_gname" name="guarantor_full_name" value="{{ $isEditError ? old('guarantor_full_name') : '' }}" maxlength="150" required>
+                <div class="field-error-msg" data-error-for="guarantor_full_name" style="{{ ($isEditError && $errors->has('guarantor_full_name')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('guarantor_full_name') : '' }}</div>
             </div>
 
             <div class="field">
                 <label class="field-label field-required">Dirección del aval</label>
-                <input class="field-input" id="e_gaddress" name="guarantor_address" maxlength="255" required>
+                <input class="field-input {{ $isEditError && $errors->has('guarantor_address') ? 'is-invalid' : '' }}"
+                       id="e_gaddress" name="guarantor_address" value="{{ $isEditError ? old('guarantor_address') : '' }}" maxlength="255" required>
+                <div class="field-error-msg" data-error-for="guarantor_address" style="{{ ($isEditError && $errors->has('guarantor_address')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('guarantor_address') : '' }}</div>
             </div>
 
             <div class="grid-2">
                 <div class="field">
                     <label class="field-label field-required">Teléfono del aval</label>
-                    <input class="field-input digits-only" id="e_gphone" name="guarantor_phone" maxlength="10" required>
+                    <input class="field-input digits-only {{ $isEditError && $errors->has('guarantor_phone') ? 'is-invalid' : '' }}"
+                           id="e_gphone" name="guarantor_phone" value="{{ $isEditError ? old('guarantor_phone') : '' }}" maxlength="10" inputmode="numeric" required>
+                    <div class="field-error-msg" data-error-for="guarantor_phone" style="{{ ($isEditError && $errors->has('guarantor_phone')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('guarantor_phone') : '' }}</div>
                 </div>
                 <div class="field">
                     <label class="field-label field-required">Estado civil del aval</label>
-                    <select class="field-input field-select" id="e_gmarital" name="guarantor_marital_status" required>
+                    <select class="field-input field-select {{ $isEditError && $errors->has('guarantor_marital_status') ? 'is-invalid' : '' }}"
+                            id="e_gmarital" name="guarantor_marital_status" required>
+                        <option value="">— Seleccionar —</option>
                         @foreach($maritalOptions as $opt)
-                            <option value="{{ $opt }}">{{ $opt }}</option>
+                            <option value="{{ $opt }}" @selected($isEditError && old('guarantor_marital_status') === $opt)>{{ $opt }}</option>
                         @endforeach
                     </select>
+                    <div class="field-error-msg" data-error-for="guarantor_marital_status" style="{{ ($isEditError && $errors->has('guarantor_marital_status')) ? 'display:flex;' : 'display:none;' }}">{{ $isEditError ? $errors->first('guarantor_marital_status') : '' }}</div>
                 </div>
             </div>
         </div>
@@ -915,8 +1011,210 @@
 
 @push('scripts')
 <script>
+// ── Validación Persistente de Formularios de Cliente (Sin Cerrar ni Borrar Datos Válidos) ──
+const VALID_MARITAL_OPTIONS = @json($maritalOptions);
+const MAX_ADULT_BIRTH_DATE  = @json($maxAdultBirth);
+
+function clearFormValidationState(form, bannerId, listId) {
+    if (!form) return;
+    form.querySelectorAll('.field-input.is-invalid').forEach(function(el) {
+        el.classList.remove('is-invalid', 'shake-error');
+    });
+    form.querySelectorAll('.field-error-msg').forEach(function(msgEl) {
+        msgEl.textContent = '';
+        msgEl.style.display = 'none';
+    });
+    const banner = document.getElementById(bannerId);
+    const list   = document.getElementById(listId);
+    if (banner) banner.style.display = 'none';
+    if (list)   list.innerHTML = '';
+}
+
+function validateSingleClientField(input) {
+    if (!input || !input.name) return '';
+    const name = input.name;
+    const val  = (input.value || '').trim();
+
+    switch (name) {
+        case 'full_name':
+            if (!val) return 'El nombre completo del cliente es obligatorio.';
+            if (val.length < 3) return 'El nombre completo del cliente debe tener al menos 3 caracteres.';
+            if (val.length > 150) return 'El nombre completo no puede exceder 150 caracteres.';
+            return '';
+        case 'phone':
+            if (!val) return 'El teléfono del cliente es obligatorio.';
+            if (!/^\d{10}$/.test(val)) return 'El teléfono del cliente debe tener exactamente 10 dígitos numéricos (faltan ' + Math.max(0, 10 - val.replace(/\D/g, '').length) + ').';
+            return '';
+        case 'marital_status':
+            if (!val || !VALID_MARITAL_OPTIONS.includes(val)) return 'Debes seleccionar el estado civil del cliente.';
+            return '';
+        case 'address':
+            if (!val) return 'La dirección del cliente es obligatoria.';
+            if (val.length < 3) return 'La dirección del cliente debe tener al menos 3 caracteres.';
+            if (val.length > 255) return 'La dirección no puede exceder 255 caracteres.';
+            return '';
+        case 'spouse_full_name':
+            if (val && val.length > 150) return 'El nombre del cónyuge no puede exceder 150 caracteres.';
+            return '';
+        case 'birth_date':
+            if (val) {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(val) || isNaN(Date.parse(val + 'T00:00:00'))) {
+                    return 'La fecha de nacimiento no tiene un formato válido.';
+                }
+                if (val > MAX_ADULT_BIRTH_DATE) {
+                    return 'El cliente debe ser mayor de 18 años.';
+                }
+            }
+            return '';
+        case 'occupation':
+            if (val && val.length > 100) return 'La ocupación no puede exceder 100 caracteres.';
+            return '';
+        case 'monthly_income':
+            if (val !== '') {
+                const num = Number(val);
+                if (Number.isNaN(num) || num < 0) return 'El ingreso mensual debe ser un número mayor o igual a 0.';
+            }
+            return '';
+        case 'guarantor_full_name':
+            if (!val) return 'El nombre completo del aval es obligatorio.';
+            if (val.length < 3) return 'El nombre completo del aval debe tener al menos 3 caracteres.';
+            if (val.length > 150) return 'El nombre del aval no puede exceder 150 caracteres.';
+            return '';
+        case 'guarantor_address':
+            if (!val) return 'La dirección del aval es obligatoria.';
+            if (val.length < 3) return 'La dirección del aval debe tener al menos 3 caracteres.';
+            if (val.length > 255) return 'La dirección del aval no puede exceder 255 caracteres.';
+            return '';
+        case 'guarantor_phone':
+            if (!val) return 'El teléfono del aval es obligatorio.';
+            if (!/^\d{10}$/.test(val)) return 'El teléfono del aval debe tener exactamente 10 dígitos numéricos (faltan ' + Math.max(0, 10 - val.replace(/\D/g, '').length) + ').';
+            return '';
+        case 'guarantor_marital_status':
+            if (!val || !VALID_MARITAL_OPTIONS.includes(val)) return 'Debes seleccionar el estado civil del aval.';
+            return '';
+        default:
+            return '';
+    }
+}
+
+function setFieldInvalidState(form, input, errorMsg) {
+    const errBox = form.querySelector('.field-error-msg[data-error-for="' + input.name + '"]');
+    if (errorMsg) {
+        input.classList.remove('shake-error');
+        void input.offsetWidth; // reinicia animación sutil
+        input.classList.add('is-invalid', 'shake-error');
+        input.setAttribute('aria-invalid', 'true');
+        if (errBox) {
+            errBox.textContent = errorMsg;
+            errBox.style.display = 'flex';
+        }
+    } else {
+        input.classList.remove('is-invalid', 'shake-error');
+        input.removeAttribute('aria-invalid');
+        if (errBox) {
+            errBox.textContent = '';
+            errBox.style.display = 'none';
+        }
+    }
+}
+
+function attachClientFormValidation(formId, bannerId, listId, bodyId) {
+    const form   = document.getElementById(formId);
+    const banner = document.getElementById(bannerId);
+    const list   = document.getElementById(listId);
+    const body   = document.getElementById(bodyId);
+    if (!form) return;
+
+    const trackedNames = [
+        'full_name', 'phone', 'marital_status', 'address',
+        'spouse_full_name', 'birth_date', 'occupation', 'monthly_income',
+        'guarantor_full_name', 'guarantor_address', 'guarantor_phone', 'guarantor_marital_status'
+    ];
+
+    function refreshSummaryBanner() {
+        if (!banner || !list) return;
+        const activeMessages = [];
+        trackedNames.forEach(function(fName) {
+            const errBox = form.querySelector('.field-error-msg[data-error-for="' + fName + '"]');
+            if (errBox && errBox.style.display !== 'none' && errBox.textContent.trim() !== '') {
+                activeMessages.push(errBox.textContent.trim());
+            }
+        });
+        if (activeMessages.length > 0) {
+            list.innerHTML = '';
+            activeMessages.forEach(function(m) {
+                const li = document.createElement('li');
+                li.textContent = m;
+                list.appendChild(li);
+            });
+            banner.style.display = 'block';
+        } else {
+            list.innerHTML = '';
+            banner.style.display = 'none';
+        }
+    }
+
+    // Limpieza en vivo apenas el usuario corrige un campo con error
+    trackedNames.forEach(function(fName) {
+        const el = form.elements[fName];
+        if (!el) return;
+        const handler = function() {
+            if (el.classList.contains('is-invalid')) {
+                const msg = validateSingleClientField(el);
+                setFieldInvalidState(form, el, msg);
+                refreshSummaryBanner();
+            }
+        };
+        el.addEventListener('input', handler);
+        el.addEventListener('change', handler);
+    });
+
+    form.addEventListener('submit', function(e) {
+        let firstInvalidEl = null;
+        const errorCountList = [];
+
+        trackedNames.forEach(function(fName) {
+            const el = form.elements[fName];
+            if (!el) return;
+            const errMsg = validateSingleClientField(el);
+            setFieldInvalidState(form, el, errMsg);
+            if (errMsg) {
+                errorCountList.push(errMsg);
+                if (!firstInvalidEl) firstInvalidEl = el;
+            }
+        });
+
+        refreshSummaryBanner();
+
+        if (errorCountList.length > 0) {
+            // NO cerrar el drawer ni borrar los campos válidos
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (typeof showToast === 'function') {
+                showToast('Revisa los ' + errorCountList.length + ' campo(s) marcados en rojo.', 'danger');
+            }
+
+            if (banner && body) {
+                body.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            if (firstInvalidEl) {
+                setTimeout(function() {
+                    firstInvalidEl.focus({ preventScroll: true });
+                }, 180);
+            }
+        }
+    });
+}
+
 function openEdit(id, data){
-    document.getElementById('editForm').action = '/clients/' + id;
+    const editForm = document.getElementById('editForm');
+    clearFormValidationState(editForm, 'editValidationBanner', 'editValidationList');
+
+    editForm.action = '/clients/' + id;
+    const idHidden = document.getElementById('e_client_id');
+    if (idHidden) idHidden.value = id;
+
     document.getElementById('e_full_name').value  = data.full_name   || '';
     document.getElementById('e_phone').value      = data.phone       || '';
     document.getElementById('e_address').value    = data.address     || '';
@@ -931,13 +1229,14 @@ function openEdit(id, data){
     }
     
     var g = data.guarantor || {};
-    document.getElementById('e_gname').value    = g.full_name    || '';
-    document.getElementById('e_gphone').value   = g.phone        || '';
-    document.getElementById('e_gaddress').value = g.address      || '';
+    document.getElementById('e_gname').value    = g.full_name    || data.guarantor_full_name    || '';
+    document.getElementById('e_gphone').value   = g.phone        || data.guarantor_phone        || '';
+    document.getElementById('e_gaddress').value = g.address      || data.guarantor_address      || '';
     
     var gm = document.getElementById('e_gmarital');
+    var gMaritalVal = g.marital_status || data.guarantor_marital_status || '';
     for(var i=0; i<gm.options.length; i++) {
-        gm.options[i].selected = gm.options[i].value === (g.marital_status || '');
+        gm.options[i].selected = gm.options[i].value === gMaritalVal;
     }
     
     openDrawer('editClientDrawer');
@@ -946,6 +1245,26 @@ function openEdit(id, data){
 // Digits-only phone restriction
 document.querySelectorAll('.digits-only').forEach(function(el){
     el.addEventListener('input', function(){ this.value = this.value.replace(/\D/g,'').slice(0,10); });
+});
+
+const _clientPageListenerOpts = window.__mybPageSignal ? { signal: window.__mybPageSignal } : false;
+
+(window.__mybOnReady || function(fn){ document.addEventListener('DOMContentLoaded', fn); })(function() {
+    attachClientFormValidation('registerClientForm', 'registerValidationBanner', 'registerValidationList', 'registerDrawerBody');
+    attachClientFormValidation('editForm', 'editValidationBanner', 'editValidationList', 'editDrawerBody');
+
+    // Reabrir automáticamente el formulario si hubo error del servidor (sin perder datos escritos)
+    @if($isCreateError)
+        openDrawer('registerClientDrawer');
+    @elseif($isEditError)
+        openDrawer('editClientDrawer');
+    @else
+        // Abrir el drawer si viene desde Nuevo Préstamo (?open_register=1)
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('open_register') === '1') {
+            openDrawer('registerClientDrawer');
+        }
+    @endif
 });
 
 // Collapsible advanced filters
@@ -992,7 +1311,7 @@ document.addEventListener('click', function(e) {
     if (!e.target.closest('.col-filter-popover') && !e.target.closest('.th-filterable')) {
         closeAllPopovers();
     }
-});
+}, _clientPageListenerOpts);
 
 // Cerrar con Escape o Buscar con Enter
 document.addEventListener('keydown', function(e) {
@@ -1001,7 +1320,7 @@ document.addEventListener('keydown', function(e) {
     } else if (e.key === 'Enter' && e.target.closest('.col-filter-popover')) {
         closeAllPopovers();
     }
-});
+}, _clientPageListenerOpts);
 
 function clearColFilter(colKey) {
     if (colKey === 'number') {

@@ -18,7 +18,7 @@ class ClientsController extends Controller
             'address'                  => ['required', 'string', 'min:3', 'max:255'],
             'marital_status'           => ['required', 'in:' . implode(',', self::MARITAL_OPTIONS)],
             'spouse_full_name'         => ['nullable', 'string', 'max:150'],
-            'birth_date'               => ['nullable', 'date', 'before:today'],
+            'birth_date'               => ['nullable', 'date', 'before_or_equal:' . now()->subYears(18)->format('Y-m-d')],
             'occupation'               => ['nullable', 'string', 'max:100'],
             'monthly_income'           => ['nullable', 'numeric', 'min:0'],
             'guarantor_full_name'      => ['required', 'string', 'min:3', 'max:150'],
@@ -41,7 +41,7 @@ class ClientsController extends Controller
             'marital_status.required'           => 'Debes seleccionar el estado civil del cliente.',
             'marital_status.in'                 => 'El estado civil seleccionado no es válido.',
             'birth_date.date'                   => 'La fecha de nacimiento no tiene un formato válido.',
-            'birth_date.before'                 => 'La fecha de nacimiento debe ser anterior al día de hoy.',
+            'birth_date.before_or_equal'        => 'El cliente debe ser mayor de 18 años.',
             'monthly_income.numeric'            => 'El ingreso mensual debe ser un valor numérico.',
             'monthly_income.min'                => 'El ingreso mensual no puede ser negativo.',
             'guarantor_full_name.required'      => 'El nombre completo del aval es obligatorio.',
@@ -149,11 +149,18 @@ class ClientsController extends Controller
         if (!$resp['ok']) {
             $msg = $api->errorMessage($resp, 'No se pudo registrar el cliente.');
             $errorsBag = ['client_create' => $msg];
-            if (stripos($msg, 'nombre') !== false) {
-                $errorsBag['full_name'] = $msg;
+            $isGuarantorErr = stripos($msg, 'aval') !== false || stripos($msg, 'guarantor') !== false;
+            if (stripos($msg, 'nombre') !== false || stripos($msg, 'full_name') !== false) {
+                $errorsBag[$isGuarantorErr ? 'guarantor_full_name' : 'full_name'] = $msg;
             }
-            if (stripos($msg, 'teléfono') !== false || stripos($msg, 'telefono') !== false) {
-                $errorsBag['phone'] = $msg;
+            if (stripos($msg, 'teléfono') !== false || stripos($msg, 'telefono') !== false || stripos($msg, 'phone') !== false) {
+                $errorsBag[$isGuarantorErr ? 'guarantor_phone' : 'phone'] = $msg;
+            }
+            if (stripos($msg, 'dirección') !== false || stripos($msg, 'direccion') !== false || stripos($msg, 'address') !== false) {
+                $errorsBag[$isGuarantorErr ? 'guarantor_address' : 'address'] = $msg;
+            }
+            if (stripos($msg, 'estado civil') !== false || stripos($msg, 'marital') !== false) {
+                $errorsBag[$isGuarantorErr ? 'guarantor_marital_status' : 'marital_status'] = $msg;
             }
             return back()->withInput()->withErrors($errorsBag);
         }
@@ -188,8 +195,12 @@ class ClientsController extends Controller
         if (!$resp['ok']) {
             $msg = $api->errorMessage($resp, 'No se pudo actualizar el cliente.');
             $errorsBag = ['client_update' => $msg];
-            if (stripos($msg, 'nombre') !== false) {
-                $errorsBag['full_name'] = $msg;
+            $isGuarantorErr = stripos($msg, 'aval') !== false || stripos($msg, 'guarantor') !== false;
+            if (stripos($msg, 'nombre') !== false || stripos($msg, 'full_name') !== false) {
+                $errorsBag[$isGuarantorErr ? 'guarantor_full_name' : 'full_name'] = $msg;
+            }
+            if (stripos($msg, 'teléfono') !== false || stripos($msg, 'telefono') !== false || stripos($msg, 'phone') !== false) {
+                $errorsBag[$isGuarantorErr ? 'guarantor_phone' : 'phone'] = $msg;
             }
             return back()->withInput()->withErrors($errorsBag);
         }

@@ -9,7 +9,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LoansController;
 use App\Http\Controllers\UsersController;
 
-Route::get('/', fn () => session('mybank_access_token') ? redirect()->route('dashboard') : redirect()->route('login'));
+Route::get('/', [AuthController::class, 'home'])->name('home');
 
 // AUTH (protegido contra fuerza bruta con throttle en POST /login)
 Route::get('/login',  [AuthController::class, 'showLogin'])->name('login');

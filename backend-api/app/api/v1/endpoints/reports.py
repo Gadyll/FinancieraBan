@@ -12,14 +12,13 @@ from app.services.report_service import (
     get_dashboard_consolidated,
 )
 
+from app.utils.timezone import local_today
+
 router = APIRouter(prefix="/reports", tags=["reports"])
 
 
 def _resolve_date(date_param: date | None, d_param: date | None) -> date:
-    report_date = date_param or d_param
-    if report_date is None:
-        raise HTTPException(status_code=422, detail="Falta query param: date")
-    return report_date
+    return date_param or d_param or local_today()
 
 
 @router.get("/dashboard", summary="Payload consolidado del Dashboard en una sola petición")
