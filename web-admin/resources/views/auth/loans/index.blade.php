@@ -42,6 +42,22 @@
 
 /* Counter badge */
 .cnt { min-width: 28px; display: inline-flex; align-items: center; justify-content: center; }
+
+.loans-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .75rem;
+    margin-bottom: 1.25rem;
+}
+@media (max-width: 820px) {
+    .loans-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+}
+@media (max-width: 640px) {
+    .filter-bar { padding: .85rem .95rem; }
+    .filter-bar #searchInput { min-width: 100% !important; width: 100%; }
+    .status-tabs { width: 100%; overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+    .stab { flex-shrink: 0; padding: .45rem .85rem; }
+}
 </style>
 @endpush
 
@@ -80,7 +96,7 @@
     $totalVencidos  = collect($loans)->where('status', 'LATE')->count();
     $montoTotal     = collect($loans)->sum(fn($l) => (float)($l['total_amount'] ?? 0));
 @endphp
-<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:.75rem;margin-bottom:1.25rem;">
+<div class="loans-kpi-grid">
     <div class="card" style="padding:.9rem 1.1rem;border-top:3px solid var(--blue);">
         <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);">Total créditos</div>
         <div style="font-size:1.6rem;font-weight:900;color:var(--text);margin-top:.15rem;">{{ count($loans) }}</div>

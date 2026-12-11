@@ -98,14 +98,15 @@
                 <th style="width:120px;">ID</th>
                 <th>Username</th>
                 <th>Correo electrónico</th>
-                <th style="width:140px;">Rol</th>
-                <th style="width:140px;">Estado</th>
-                <th style="width:70px; text-align:center;">Acciones</th>
+                <th style="width:120px;">Rol</th>
+                <th style="width:130px;">Estado</th>
+                <th style="width:260px; text-align:right;">Acciones</th>
               </tr>
             </thead>
             <tbody>
               @forelse($users as $u)
                 @php
+                  $uid = (int)($u['id'] ?? 0);
                   $role = $u['role'] ?? '';
                   $isActive = (bool)($u['is_active'] ?? false);
                   $isAdmin = ($role === 'ADMIN');
@@ -118,7 +119,7 @@
                     @if($isAdmin)
                       <span class="badge badge-blue"><span class="badge-dot"></span>ADMIN</span>
                     @else
-                      <span class="badge badge-green"><span class="badge-dot"></span>USER</span>
+                      <span class="badge badge-green"><span class="badge-dot"></span>COBRADOR</span>
                     @endif
                   </td>
                   <td>
@@ -128,48 +129,75 @@
                       <span class="badge badge-red"><span class="badge-dot"></span>INACTIVO</span>
                     @endif
                   </td>
-                  <td style="text-align:center;">
+                  <td style="text-align:right; white-space:nowrap;">
                     @if($isAdmin)
                       <span class="cell-muted" style="font-size:0.82rem;">Protegido</span>
                     @else
-                      <div class="meatball-menu">
-                        <button class="meatball-btn" type="button" aria-label="Acciones">
-                          <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24">
-                            <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
-                          </svg>
-                        </button>
-                        <div class="meatball-dropdown">
-                          {{-- Toggle Active status --}}
-                          <form method="POST" action="{{ route('users.toggle', $u['id']) }}" style="display:inline;">
-                            @csrf
-                            @method('PATCH')
-                            <button class="meatball-item btn-confirm" type="submit" data-confirm-text="{{ $isActive ? '¿Desactivar?' : '¿Activar?' }}">
-                              <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636"/>
-                              </svg>
-                              {{ $isActive ? 'Desactivar' : 'Activar' }}
-                            </button>
-                          </form>
-
-                          {{-- Reset Password --}}
-                          <button class="meatball-item" type="button" onclick='openResetDrawer({{ (int)$u["id"] }}, @json($u["username"] ?? ""))'>
-                            <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                              <path stroke-linecap="round" d="M15 7a2 2 0 012 2m-2 4a2 2 0 012 2m3-3a3 3 0 11-6 0 3 3 0 016 0zm-7 0H3"/>
-                            </svg>
-                            Reset contraseña
+                      <div style="display:inline-flex; align-items:center; gap:.4rem; justify-content:flex-end;">
+                        {{-- Botón directo para Activar / Desactivar repetidamente sin bloqueo --}}
+                        <form method="POST" action="{{ route('users.toggle', $uid, false) }}" style="display:inline; margin:0;">
+                          @csrf
+                          @method('PATCH')
+                          <button type="submit"
+                                  class="btn btn-sm btn-confirm {{ $isActive ? 'btn-ghost' : 'btn-teal' }}"
+                                  data-confirm-text="{{ $isActive ? '¿Desactivar?' : '¿Activar?' }}"
+                                  title="{{ $isActive ? 'Desactivar cobrador' : 'Activar cobrador' }}">
+                            {{ $isActive ? 'Desactivar' : '✓ Activar' }}
                           </button>
+                        </form>
 
-                          {{-- Delete User --}}
-                          <form method="POST" action="{{ route('users.destroy', $u['id']) }}" style="display:inline;">
-                            @csrf
-                            @method('DELETE')
-                            <button class="meatball-item text-danger btn-confirm" type="submit" data-confirm-text="¿Confirmar borrar?">
+                        {{-- Botón directo Editar --}}
+                        <button type="button"
+                                class="btn btn-ghost btn-sm"
+                                onclick='openEditUserDrawer({{ $uid }}, @json($u["username"] ?? ""), @json($u["email"] ?? ""))'
+                                title="Editar datos del cobrador">
+                          Editar
+                        </button>
+
+                        {{-- Menú completo de acciones --}}
+                        <div class="meatball-menu">
+                          <button class="meatball-btn" type="button" aria-label="Más acciones">
+                            <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24">
+                              <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+                            </svg>
+                          </button>
+                          <div class="meatball-dropdown">
+                            <button class="meatball-item" type="button" onclick='openEditUserDrawer({{ $uid }}, @json($u["username"] ?? ""), @json($u["email"] ?? ""))'>
                               <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <polyline points="3 6 5 6 21 6"/><path stroke-linecap="round" d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/>
+                                <path stroke-linecap="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                               </svg>
-                              Eliminar
+                              Editar cobrador
                             </button>
-                          </form>
+
+                            <button class="meatball-item" type="button" onclick='openResetDrawer({{ $uid }}, @json($u["username"] ?? ""))'>
+                              <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" d="M15 7a2 2 0 012 2m-2 4a2 2 0 012 2m3-3a3 3 0 11-6 0 3 3 0 016 0zm-7 0H3"/>
+                              </svg>
+                              Reset contraseña
+                            </button>
+
+                            <form method="POST" action="{{ route('users.toggle', $uid, false) }}" style="margin:0;">
+                              @csrf
+                              @method('PATCH')
+                              <button class="meatball-item btn-confirm" type="submit" data-confirm-text="{{ $isActive ? '¿Desactivar?' : '¿Activar?' }}">
+                                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                  <path stroke-linecap="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636"/>
+                                </svg>
+                                {{ $isActive ? 'Desactivar acceso' : 'Activar acceso' }}
+                              </button>
+                            </form>
+
+                            <form method="POST" action="{{ route('users.destroy', $uid, false) }}" style="margin:0;">
+                              @csrf
+                              @method('DELETE')
+                              <button class="meatball-item text-danger btn-confirm" type="submit" data-confirm-text="¿Confirmar borrar?">
+                                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                  <polyline points="3 6 5 6 21 6"/><path stroke-linecap="round" d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/>
+                                </svg>
+                                Eliminar cobrador
+                              </button>
+                            </form>
+                          </div>
                         </div>
                       </div>
                     @endif
@@ -199,7 +227,7 @@
     </h3>
     <button class="drawer-close" onclick="closeDrawer('registerUserDrawer')">✕</button>
   </div>
-  <form method="POST" action="{{ route('users.store') }}" id="createUserForm" autocomplete="off">
+  <form method="POST" action="{{ route('users.store', [], false) }}" id="createUserForm" autocomplete="off">
     @csrf
     <div class="drawer-body">
       <p style="font-size:0.86rem; color:var(--muted); margin-bottom:1.25rem;">
@@ -290,6 +318,37 @@
     <div class="drawer-foot">
       <button class="btn btn-ghost" type="button" onclick="closeDrawer('resetPasswordDrawer')">Cancelar</button>
       <button class="btn btn-primary" type="submit" id="resetSubmitBtn" style="background:var(--teal);">Actualizar contraseña</button>
+    </div>
+  </form>
+</div>
+
+{{-- ── DRAWER: EDITAR COBRADOR ── --}}
+<div class="drawer" id="editUserDrawer">
+  <div class="drawer-head">
+    <h3 class="drawer-title">
+      <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+        <path stroke-linecap="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+      </svg>
+      Editar cobrador
+    </h3>
+    <button type="button" class="drawer-close" onclick="closeDrawer('editUserDrawer')">✕</button>
+  </div>
+  <form method="POST" action="" id="editUserForm" autocomplete="off">
+    @csrf
+    @method('PATCH')
+    <div class="drawer-body">
+      <div class="field">
+        <label class="field-label field-required" for="edit_username">Username</label>
+        <input class="field-input" id="edit_username" name="username" type="text" minlength="3" maxlength="50" required>
+      </div>
+      <div class="field">
+        <label class="field-label field-required" for="edit_email">Correo electrónico</label>
+        <input class="field-input" id="edit_email" name="email" type="email" maxlength="120" required>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn btn-ghost" type="button" onclick="closeDrawer('editUserDrawer')">Cancelar</button>
+      <button class="btn btn-primary" type="submit">💾 Guardar cambios</button>
     </div>
   </form>
 </div>
@@ -402,10 +461,20 @@
   var resetRulesBox = document.getElementById('passRulesReset');
   var resetSubmitBtn = document.getElementById('resetSubmitBtn');
 
+  window.openEditUserDrawer = function(id, username, email) {
+      var editForm = document.getElementById('editUserForm');
+      var uInp = document.getElementById('edit_username');
+      var eInp = document.getElementById('edit_email');
+      if (editForm) editForm.setAttribute('action', '/users/' + id);
+      if (uInp) uInp.value = username || '';
+      if (eInp) eInp.value = email || '';
+      openDrawer('editUserDrawer');
+  };
+
   window.openResetDrawer = function(id, username) {
       if(resetTargetUsername) resetTargetUsername.textContent = username;
       if(resetForm) {
-          resetForm.action = "/users/" + id + "/reset-password";
+          resetForm.setAttribute('action', '/users/' + id + '/reset-password');
           resetForm.reset();
       }
       if(resetPassInput) resetPassInput.type = 'password';

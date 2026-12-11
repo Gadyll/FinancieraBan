@@ -128,11 +128,12 @@ class ClientsController extends Controller
         usort($allLoans, fn ($a, $b) => ($b['id'] ?? 0) <=> ($a['id'] ?? 0));
 
         return view('auth.clients.show', [
-            'client'        => $client,
-            'guarantor'     => $client['guarantor'],
-            'activeLoan'    => $activeLoan,
-            'activeSummary' => $activeSummary,
-            'allLoans'      => $allLoans,
+            'client'         => $client,
+            'guarantor'      => $client['guarantor'],
+            'activeLoan'     => $activeLoan,
+            'activeSummary'  => $activeSummary,
+            'allLoans'       => $allLoans,
+            'maritalOptions' => self::MARITAL_OPTIONS,
         ]);
     }
 
@@ -190,6 +191,19 @@ class ClientsController extends Controller
         }
 
         $data = $request->validate($this->validationRules(), $this->validationMessages());
+
+        // Instantánea previa para registrar en auditoría el cambio campo por campo (antes → después)
+        $before = [];
+        $prevRes = $api->clientDashboard($accessToken, $clientId);
+        if ($prevRes['ok'] && is_array($prevRes['data']['client'] ?? null)) {
+            $before = $prevRes['data']['client'];
+            $g = is_array($before['guarantor'] ?? null) ? $before['guarantor'] : [];
+            $before['guarantor_full_name']      = $g['full_name']      ?? ($before['guarantor_full_name'] ?? null);
+            $before['guarantor_phone']          = $g['phone']          ?? ($before['guarantor_phone'] ?? null);
+            $before['guarantor_address']        = $g['address']        ?? ($before['guarantor_address'] ?? null);
+            $before['guarantor_marital_status'] = $g['marital_status'] ?? ($before['guarantor_marital_status'] ?? null);
+        }
+
         $resp = $api->updateClient($accessToken, $clientId, $data);
 
         if (!$resp['ok']) {
@@ -206,14 +220,43 @@ class ClientsController extends Controller
         }
 
         $updatedName = $resp['data']['full_name'] ?? 'N/A';
+
+        $changes = [];
+        if (!empty($before)) {
+            $norm = static function ($v): string {
+                if ($v === null) {
+                    return '';
+                }
+                if (is_numeric($v)) {
+                    return rtrim(rtrim(number_format((float) $v, 2, '.', ''), '0'), '.');
+                }
+                return mb_strtoupper(trim((string) $v));
+            };
+            foreach ($data as $field => $newVal) {
+                $oldVal = $before[$field] ?? null;
+                if ($field === 'birth_date' && $oldVal) {
+                    $oldVal = substr((string) $oldVal, 0, 10);
+                }
+                if ($norm($oldVal) !== $norm($newVal)) {
+                    $changes[$field] = ['old' => $oldVal, 'new' => $newVal];
+                }
+            }
+        }
+
         AuditLog::record(
             'clients',
             'update',
-            "Actualizó datos del cliente: {$updatedName} (ID #{$clientId})",
-            ['client_id' => $clientId],
+            "Actualizó datos del cliente: {$updatedName}" . (count($changes) ? ' (' . count($changes) . ' campo(s) modificado(s))' : ''),
+            ['client_id' => $clientId, 'client_name' => $updatedName, 'changes' => $changes],
             $clientId,
             'client'
         );
+
+        if ($request->input('_redirect_to') === 'show') {
+            return redirect()
+                ->route('clients.show', ['clientId' => $clientId])
+                ->with('success', 'Datos del cliente y aval actualizados correctamente.');
+        }
 
         return redirect()->route('clients.index')->with('success', 'Cliente actualizado correctamente.');
     }

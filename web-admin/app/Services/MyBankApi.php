@@ -33,6 +33,9 @@ class MyBankApi
             if (defined('CURLOPT_IPRESOLVE') && defined('CURL_IPRESOLVE_V4')) {
                 $curlOpts[CURLOPT_IPRESOLVE] = CURL_IPRESOLVE_V4;
             }
+            if (defined('CURLOPT_NOPROXY')) {
+                $curlOpts[CURLOPT_NOPROXY] = '127.0.0.1,localhost';
+            }
 
             self::$guzzle = new \GuzzleHttp\Client([
                 'timeout'         => 15,
@@ -197,7 +200,7 @@ class MyBankApi
         return $fallback;
     }
 
-    public function jwtExp(string $jwt): ?int
+    public function jwtClaims(string $jwt): ?array
     {
         try {
             $parts = explode('.', $jwt);
@@ -214,14 +217,20 @@ class MyBankApi
             }
             $data = json_decode($json, true);
 
-            if (!is_array($data) || !isset($data['exp'])) {
-                return null;
-            }
-
-            return (int) $data['exp'];
+            return is_array($data) ? $data : null;
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    public function jwtExp(string $jwt): ?int
+    {
+        $claims = $this->jwtClaims($jwt);
+        if (!is_array($claims) || !isset($claims['exp'])) {
+            return null;
+        }
+
+        return (int) $claims['exp'];
     }
 
     // =========================
@@ -295,6 +304,11 @@ class MyBankApi
     public function createUser(string $accessToken, array $payload): array
     {
         return $this->mutate(fn () => $this->client($accessToken)->post($this->baseUrl . '/users', $payload));
+    }
+
+    public function updateUser(string $accessToken, int $userId, array $payload): array
+    {
+        return $this->mutate(fn () => $this->client($accessToken)->patch($this->baseUrl . "/users/{$userId}", $payload));
     }
 
     public function deleteUser(string $accessToken, int $userId): array
@@ -443,5 +457,43 @@ class MyBankApi
     public function listPaymentsByClient(string $accessToken, int $clientId): array
     {
         return $this->cachedGet($accessToken, "/payments/by-client/{$clientId}");
+    }
+
+    // =========================
+    // TICKETS (PDF BINARIO)
+    // =========================
+
+    public function downloadTicketPdf(string $accessToken, string $ticketNumber, bool $refresh = true): array
+    {
+        try {
+            $resp = Http::setClient($this->sharedGuzzle())
+                ->withToken($accessToken)
+                ->withHeaders(['Accept' => 'application/pdf'])
+                ->get($this->baseUrl . '/tickets/' . rawurlencode($ticketNumber) . '/pdf', [
+                    'refresh' => $refresh ? 'true' : 'false',
+                ]);
+
+            if ($resp->failed()) {
+                $errData = $resp->json();
+                return [
+                    'ok'     => false,
+                    'status' => $resp->status(),
+                    'data'   => is_array($errData) ? $errData : ['detail' => 'No se pudo generar el PDF del ticket.'],
+                ];
+            }
+
+            return [
+                'ok'      => true,
+                'status'  => 200,
+                'content' => $resp->body(),
+            ];
+        } catch (\Throwable $e) {
+            Log::error('MyBankApi::downloadTicketPdf error: ' . $e->getMessage());
+            return [
+                'ok'     => false,
+                'status' => 503,
+                'data'   => ['detail' => 'No fue posible descargar el PDF del comprobante.'],
+            ];
+        }
     }
 }

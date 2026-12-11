@@ -91,6 +91,50 @@ class UsersController extends Controller
             ->with('clear_user_form', true);
     }
 
+    public function update(Request $request, int $userId, MyBankApi $api)
+    {
+        $accessToken = session('mybank_access_token');
+        if (!$accessToken) {
+            return redirect()->route('login')->withErrors(['login' => 'Sesión inválida.']);
+        }
+
+        $validated = $request->validate([
+            'username' => ['required', 'string', 'min:3', 'max:50'],
+            'email'    => ['required', 'email', 'max:120'],
+        ], [
+            'username.required' => 'El username es obligatorio.',
+            'username.min'      => 'El username debe tener al menos 3 caracteres.',
+            'email.required'    => 'El correo electrónico es obligatorio.',
+            'email.email'       => 'Ingresa un correo electrónico válido.',
+        ]);
+
+        $payload = [
+            'username' => trim($validated['username']),
+            'email'    => strtolower(trim($validated['email'])),
+        ];
+
+        $res = $api->updateUser($accessToken, $userId, $payload);
+
+        if (!$res['ok']) {
+            return redirect()
+                ->route('users.index')
+                ->withErrors(['users' => $api->errorMessage($res, 'No se pudo actualizar el cobrador.')]);
+        }
+
+        AuditLog::record(
+            'users',
+            'update',
+            "Actualizó datos del cobrador ID #{$userId} ({$payload['username']})",
+            ['user_id' => $userId, 'username' => $payload['username'], 'email' => $payload['email']],
+            $userId,
+            'user'
+        );
+
+        return redirect()
+            ->route('users.index')
+            ->with('ok', "Datos del cobrador '{$payload['username']}' actualizados correctamente.");
+    }
+
     public function toggleActive(int $userId, MyBankApi $api)
     {
         $accessToken = session('mybank_access_token');

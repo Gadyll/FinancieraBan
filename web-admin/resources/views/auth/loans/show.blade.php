@@ -71,7 +71,15 @@
 /* KV list */
 .kv-list { display: grid; grid-template-columns: 140px 1fr; gap: .35rem .75rem; font-size: .91rem; }
 .kv-list .kv-k { color: var(--muted); font-weight: 700; }
-.kv-list .kv-v { font-weight: 600; }
+.kv-list .kv-v { font-weight: 600; word-break: break-word; }
+@media(max-width:480px){
+    .kv-list { grid-template-columns: 1fr; gap: .15rem; }
+    .kv-list .kv-k { font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; margin-top: .4rem; }
+    .kv-list .kv-k:first-child { margin-top: 0; }
+    .kv-list .kv-v { padding-bottom: .38rem; border-bottom: 1px dashed rgba(26,111,207,.09); }
+    .kv-list .kv-v:last-child { border-bottom: 0; padding-bottom: 0; }
+    .bk-row { flex-wrap: wrap; gap: .35rem; }
+}
 </style>
 @endpush
 
@@ -151,22 +159,35 @@
                 <div style="font-size:.83rem;opacity:.85;">{{ session('payment_ok') }}</div>
             </div>
         </div>
-        <a href="{{ route('loans.ticket', ['loanId'=>$loanId]) }}?autoprint=1"
-           target="_blank"
-           style="display:inline-flex;align-items:center;gap:.5rem;
-                  background:#fff;color:#0b9272;
-                  padding:.65rem 1.25rem;border-radius:10px;
-                  font-weight:800;font-size:.88rem;text-decoration:none;
-                  box-shadow:0 3px 10px rgba(0,0,0,.15);white-space:nowrap;
-                  transition:.15s;"
-           onmouseover="this.style.background='#f0fdf9'"
-           onmouseout="this.style.background='#fff'">
-            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-                <path stroke-linecap="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/>
-                <rect x="6" y="14" width="12" height="8" rx="1"/>
-            </svg>
-            Imprimir ticket
-        </a>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;">
+            <a href="{{ route('loans.ticket.pdf', ['loanId'=>$loanId]) }}"
+               data-no-turbo
+               style="display:inline-flex;align-items:center;gap:.45rem;
+                      background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.35);
+                      padding:.62rem 1rem;border-radius:10px;
+                      font-weight:800;font-size:.86rem;text-decoration:none;white-space:nowrap;">
+                <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
+                </svg>
+                Descargar PDF
+            </a>
+            <a href="{{ route('loans.ticket', ['loanId'=>$loanId]) }}"
+               target="_blank"
+               style="display:inline-flex;align-items:center;gap:.5rem;
+                      background:#fff;color:#0b9272;
+                      padding:.65rem 1.15rem;border-radius:10px;
+                      font-weight:800;font-size:.88rem;text-decoration:none;
+                      box-shadow:0 3px 10px rgba(0,0,0,.15);white-space:nowrap;
+                      transition:.15s;"
+               onmouseover="this.style.background='#f0fdf9'"
+               onmouseout="this.style.background='#fff'">
+                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                    <path stroke-linecap="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/>
+                    <rect x="6" y="14" width="12" height="8" rx="1"/>
+                </svg>
+                Ver / Compartir Ticket
+            </a>
+        </div>
     </div>
 @endif
 @if($errors->any())
@@ -274,7 +295,7 @@
                                 <th>Método</th>
                                 <th>Cobrador</th>
                                 <th>Fecha</th>
-                                <th style="width:50px;text-align:center;">🖨️</th>
+                                <th style="width:92px;text-align:center;">Ticket / PDF</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -296,21 +317,34 @@
                                     </td>
                                     <td>{{ $pay['collector_username']??'—' }}</td>
                                     <td class="cell-mono cell-muted">{{ $pDateFmt }}</td>
-                                    <td style="text-align:center;">
-                                        <a href="{{ route('loans.ticket', ['loanId'=>$loanId]) }}?payment_id={{ $pay['id']??'' }}"
-                                           target="_blank"
-                                           title="Imprimir ticket #{{ $pay['ticket_number']??'' }}"
-                                           style="display:inline-flex;align-items:center;justify-content:center;
-                                                  width:30px;height:30px;border-radius:8px;
-                                                  background:rgba(26,111,207,.08);color:var(--blue);
-                                                  text-decoration:none;transition:.15s;"
-                                           onmouseover="this.style.background='rgba(26,111,207,.18)'"
-                                           onmouseout="this.style.background='rgba(26,111,207,.08)'">
-                                            <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                <path stroke-linecap="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/>
-                                                <rect x="6" y="14" width="12" height="8" rx="1"/>
-                                            </svg>
-                                        </a>
+                                    <td style="text-align:center;white-space:nowrap;">
+                                        <div style="display:inline-flex;gap:.35rem;align-items:center;">
+                                            <a href="{{ route('loans.ticket', ['loanId'=>$loanId]) }}?payment_id={{ $pay['id']??'' }}"
+                                               target="_blank"
+                                               title="Ver, compartir o imprimir ticket #{{ $pay['ticket_number']??'' }}"
+                                               style="display:inline-flex;align-items:center;justify-content:center;
+                                                      width:30px;height:30px;border-radius:8px;
+                                                      background:rgba(26,111,207,.08);color:var(--blue);
+                                                      text-decoration:none;transition:.15s;">
+                                                <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                    <path stroke-linecap="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/>
+                                                    <rect x="6" y="14" width="12" height="8" rx="1"/>
+                                                </svg>
+                                            </a>
+                                            @if(!empty($pay['ticket_number']))
+                                            <a href="{{ route('loans.ticket.pdf', ['loanId'=>$loanId, 'ticket_number'=>$pay['ticket_number'], 'payment_id'=>$pay['id']??null]) }}"
+                                               data-no-turbo
+                                               title="Descargar PDF #{{ $pay['ticket_number'] }}"
+                                               style="display:inline-flex;align-items:center;justify-content:center;
+                                                      width:30px;height:30px;border-radius:8px;
+                                                      background:rgba(13,184,138,.11);color:#0b9272;
+                                                      text-decoration:none;transition:.15s;">
+                                                <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
+                                                </svg>
+                                            </a>
+                                            @endif
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach

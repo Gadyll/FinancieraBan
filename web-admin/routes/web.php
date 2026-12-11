@@ -12,9 +12,10 @@ use App\Http\Controllers\UsersController;
 Route::get('/', [AuthController::class, 'home'])->name('home');
 
 // AUTH (protegido contra fuerza bruta con throttle en POST /login)
-Route::get('/login',  [AuthController::class, 'showLogin'])->name('login');
-Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1')->name('login.post');
-Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+Route::get('/login',          [AuthController::class, 'showLogin'])->name('login');
+Route::post('/login',         [AuthController::class, 'login'])->middleware('throttle:10,1')->name('login.post');
+Route::post('/logout',        [AuthController::class, 'logout'])->name('logout');
+Route::get('/session/status', [AuthController::class, 'sessionStatus'])->name('session.status');
 
 // ══════════════════════════════════════════════════════════════════
 // ÁREA OPERATIVA — ADMIN y USER (cobrador)
@@ -37,6 +38,7 @@ Route::middleware(['mybank.auth'])->group(function () {
     Route::post('/loans/{loanId}/pay',                          [LoansController::class, 'pay'])->whereNumber('loanId')->name('loans.pay');
     Route::post('/loans/{loanId}/surcharges/{surchargeId}/pay', [LoansController::class, 'paySurcharge'])->whereNumber(['loanId', 'surchargeId'])->name('loans.surcharge.pay');
     Route::get('/loans/{loanId}/ticket',                        [LoansController::class, 'ticket'])->whereNumber('loanId')->name('loans.ticket');
+    Route::get('/loans/{loanId}/ticket/pdf',                    [LoansController::class, 'ticketPdf'])->whereNumber('loanId')->name('loans.ticket.pdf');
 });
 
 // ══════════════════════════════════════════════════════════════════
@@ -52,6 +54,7 @@ Route::middleware(['mybank.auth', 'mybank.admin_only'])->group(function () {
     // Usuarios (Cobradores)
     Route::get('/users',                          [UsersController::class, 'index'])->name('users.index');
     Route::post('/users',                         [UsersController::class, 'store'])->name('users.store');
+    Route::patch('/users/{userId}',               [UsersController::class, 'update'])->whereNumber('userId')->name('users.update');
     Route::patch('/users/{userId}/toggle',        [UsersController::class, 'toggleActive'])->whereNumber('userId')->name('users.toggle');
     Route::delete('/users/{userId}',              [UsersController::class, 'destroy'])->whereNumber('userId')->name('users.destroy');
     Route::post('/users/{userId}/reset-password', [UsersController::class, 'resetPassword'])->whereNumber('userId')->name('users.reset-password');

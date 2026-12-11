@@ -4,6 +4,7 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import ensure_client_access, get_current_user, is_admin
@@ -11,12 +12,14 @@ from app.database.session import get_db
 from app.models.client import Client
 from app.models.client_assignment import ClientAssignment
 from app.models.loan import Loan
+from app.models.loan_schedule import LoanSchedule, ScheduleStatus
+from app.models.loan_surcharge import LoanSurcharge
 from app.models.payment import Payment
 from app.models.ticket import Ticket
 from app.models.user import User
 from app.services.payment_service import build_ticket_pdf_payload
 from app.services.ticket_pdf import render_ticket_pdf
-from app.utils.timezone import local_day_utc_bounds
+from app.utils.timezone import as_local, local_day_utc_bounds
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -62,6 +65,7 @@ def recent_tickets(
 @router.get("/{ticket_number}/pdf", summary="Descarga autenticada del comprobante PDF")
 def get_ticket_pdf(
     ticket_number: str,
+    refresh: bool = Query(default=False, description="Regenera el PDF con datos y formato actualizados"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -90,12 +94,27 @@ def get_ticket_pdf(
     if os.path.commonpath([tickets_dir, pdf_path]) != tickets_dir:
         raise HTTPException(status_code=400, detail="Ruta de ticket inválida.")
 
-    if not os.path.isfile(pdf_path):
+    if refresh or not os.path.isfile(pdf_path):
         client = db.query(Client).filter(Client.id == loan.client_id).first()
         method_str = (
             payment.payment_method.value
             if hasattr(payment.payment_method, "value")
             else str(payment.payment_method or "CASH")
+        )
+        rem_balance = (
+            db.query(func.coalesce(func.sum(LoanSchedule.amount_due), 0))
+            .filter(LoanSchedule.loan_id == loan.id, LoanSchedule.status != ScheduleStatus.PAID)
+            .scalar()
+        )
+        pay_number = (
+            db.query(func.count(Payment.id))
+            .outerjoin(LoanSurcharge, LoanSurcharge.payment_id == Payment.id)
+            .filter(
+                Payment.loan_id == loan.id,
+                LoanSurcharge.id.is_(None),
+                Payment.id <= payment.id,
+            )
+            .scalar()
         )
         payload = build_ticket_pdf_payload(
             client=client,
@@ -104,10 +123,18 @@ def get_ticket_pdf(
             payment_method=method_str,
             applied=[],
         )
+        payload["loan"]["remaining_balance"] = str(rem_balance or 0)
+        payload["payment"]["payment_number"] = int(pay_number or 1)
+        payload["payment"]["notes"] = payment.notes or ""
+        if payment.paid_at:
+            local_dt = as_local(payment.paid_at)
+            if local_dt:
+                payload["payment"]["paid_at_formatted"] = local_dt.strftime("%d/%m/%Y %H:%M")
+
         render_ticket_pdf(pdf_path, ticket.ticket_number, payload)
 
     return FileResponse(
         path=pdf_path,
         media_type="application/pdf",
-        filename=f"{ticket.ticket_number}.pdf",
+        filename=f"Comprobante-{ticket.ticket_number}.pdf",
     )

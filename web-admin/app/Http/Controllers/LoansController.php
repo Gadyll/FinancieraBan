@@ -248,6 +248,7 @@ class LoansController extends Controller
 
         $paymentData = $res['data'];
         $ticketNumber = $paymentData['ticket']['ticket_number'] ?? '—';
+        $paymentIdCreated = $paymentData['payment']['id'] ?? null;
         $paidAtRaw = $paymentData['payment']['paid_at'] ?? null;
 
         // 1 sola llamada consolidada para datos del ticket imprimible
@@ -260,9 +261,11 @@ class LoansController extends Controller
 
         session()->flash('ticket_data', [
             'ticket_number'  => $ticketNumber,
+            'payment_id'     => $paymentIdCreated,
             'loan_id'        => $loanId,
             'client_name'    => $cl['full_name'] ?? '—',
             'client_number'  => $cl['client_number'] ?? '—',
+            'client_phone'   => $cl['phone'] ?? '',
             'amount_paid'    => (float) $data['amount_paid'],
             'payment_method' => $data['payment_method'],
             'payment_number' => $paymentsCount,
@@ -350,9 +353,11 @@ class LoansController extends Controller
 
         $ticketData = [
             'ticket_number'  => $targetPayment['ticket_number'] ?? '—',
+            'payment_id'     => $targetPayment['id'] ?? null,
             'loan_id'        => $loanId,
             'client_name'    => $cl['full_name'] ?? '—',
             'client_number'  => $cl['client_number'] ?? '—',
+            'client_phone'   => $cl['phone'] ?? '',
             'amount_paid'    => (float) ($targetPayment['amount_paid'] ?? 0),
             'payment_method' => $targetPayment['payment_method'] ?? 'CASH',
             'payment_number' => $targetPayment['payment_number'] ?? $totalPayments,
@@ -365,5 +370,59 @@ class LoansController extends Controller
         ];
 
         return view('auth.loans.ticket', ['ticket' => $ticketData]);
+    }
+
+    public function ticketPdf(int $loanId, Request $request, MyBankApi $api)
+    {
+        $accessToken = session('mybank_access_token');
+        if (!$accessToken) {
+            return redirect()->route('login');
+        }
+
+        $ticketNumber = trim((string) $request->query('ticket_number', ''));
+        $requestedPaymentId = $request->query('payment_id');
+
+        if ($ticketNumber === '' || $ticketNumber === '—') {
+            $fullRes = $api->getLoanFull($accessToken, $loanId);
+            if (!$fullRes['ok']) {
+                return redirect()->route('loans.show', ['loanId' => $loanId])
+                    ->withErrors(['ticket' => $api->errorMessage($fullRes, 'No se pudo localizar el comprobante.')]);
+            }
+            $allPayments = is_array($fullRes['data']['payments'] ?? null) ? $fullRes['data']['payments'] : [];
+            $targetPayment = null;
+            if ($requestedPaymentId) {
+                foreach ($allPayments as $p) {
+                    if ((string) ($p['id'] ?? '') === (string) $requestedPaymentId) {
+                        $targetPayment = $p;
+                        break;
+                    }
+                }
+            }
+            if (!$targetPayment && count($allPayments) > 0) {
+                $targetPayment = $allPayments[0];
+            }
+            $ticketNumber = (string) ($targetPayment['ticket_number'] ?? '');
+        }
+
+        if ($ticketNumber === '' || !preg_match('/^[A-Z]{3}-\d{8}-\d{6}$/', strtoupper($ticketNumber))) {
+            return redirect()->route('loans.show', ['loanId' => $loanId])
+                ->withErrors(['ticket' => 'Este pago no cuenta con un folio PDF válido.']);
+        }
+
+        $cleanFolio = strtoupper($ticketNumber);
+        $pdfRes = $api->downloadTicketPdf($accessToken, $cleanFolio, true);
+        if (!$pdfRes['ok']) {
+            return redirect()->route('loans.show', ['loanId' => $loanId])
+                ->withErrors(['ticket' => $api->errorMessage($pdfRes, 'No se pudo generar el PDF del ticket.')]);
+        }
+
+        $disposition = $request->boolean('inline') ? 'inline' : 'attachment';
+        $fileName = "Comprobante-{$cleanFolio}.pdf";
+
+        return response($pdfRes['content'], 200, [
+            'Content-Type'        => 'application/pdf',
+            'Content-Disposition' => "{$disposition}; filename=\"{$fileName}\"",
+            'Cache-Control'       => 'private, no-store, max-age=0',
+        ]);
     }
 }

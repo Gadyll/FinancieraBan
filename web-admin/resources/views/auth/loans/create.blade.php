@@ -145,6 +145,16 @@
     gap: .75rem;
     flex-wrap: wrap;
 }
+@media (max-width: 991px) {
+    .calc-panel { position: static; margin-top: .25rem; }
+}
+@media (max-width: 640px) {
+    .freq-grid { grid-template-columns: repeat(2, 1fr); gap: .55rem; }
+    .freq-btn { min-height: 62px; padding: .65rem .45rem; }
+    .pred-dropdown { max-height: min(280px, 44dvh); }
+    .pred-item { padding: .7rem .75rem; }
+    .loan-submit-actions .btn { flex: 1 1 100%; justify-content: center; }
+}
 </style>
 @endpush
 
@@ -401,7 +411,7 @@
                     </div>
                 </div>
 
-                <div style="display:flex;gap:.65rem;flex-wrap:wrap;margin-top:1.25rem;">
+                <div class="loan-submit-actions" style="display:flex;gap:.65rem;flex-wrap:wrap;margin-top:1.25rem;">
                     <button type="submit" class="btn btn-primary btn-lg">
                         <svg width="17" height="17" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                             <path stroke-linecap="round" d="M5 13l4 4L19 7"/>

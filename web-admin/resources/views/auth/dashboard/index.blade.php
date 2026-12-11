@@ -16,6 +16,23 @@
 .quick-links {
     display: flex; gap: .6rem; flex-wrap: wrap; margin-bottom: 1.5rem;
 }
+.dash-date-form {
+    display: flex; gap: .5rem; align-items: center;
+}
+.dash-date-input {
+    width: 180px; padding: .55rem .85rem;
+}
+.collector-prog-col {
+    min-width: 180px; flex: 1; max-width: 280px;
+}
+@media (max-width: 768px) {
+    .dash-date-form { width: 100%; }
+    .dash-date-input { flex: 1; width: auto; min-width: 0; }
+    .quick-links .btn { flex: 1 1 calc(50% - .35rem); justify-content: center; }
+}
+@media (max-width: 540px) {
+    .collector-prog-col { min-width: 100%; max-width: 100%; order: 5; margin-top: .15rem; }
+}
 
 /* Progress bar — already in app.css, override here for dashboard */
 .collector-row td { padding: .85rem 1rem; vertical-align: middle; }
@@ -45,8 +62,8 @@
         <h1 class="page-title">Dashboard</h1>
         <p class="page-sub">Resumen de operaciones — {{ \Carbon\Carbon::parse($date)->locale('es')->isoFormat('dddd, D [de] MMMM YYYY') }}</p>
     </div>
-    <form method="GET" action="{{ route('dashboard') }}" style="display:flex;gap:.5rem;align-items:center;">
-        <input class="field-input" style="width:180px;padding:.55rem .85rem;" type="date" name="date" value="{{ $date }}">
+    <form method="GET" action="{{ route('dashboard') }}" class="dash-date-form">
+        <input class="field-input dash-date-input" type="date" name="date" value="{{ $date }}">
         <button class="btn btn-ghost" type="submit">
             <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                 <circle cx="11" cy="11" r="8"/><path stroke-linecap="round" d="M21 21l-4.35-4.35"/>
@@ -211,7 +228,7 @@
                 </div>
 
                 {{-- Barra / estado --}}
-                <div style="min-width:180px;flex:1;max-width:280px;">
+                <div class="collector-prog-col">
                     @if($hasActivity)
                         <div class="prog-wrap">
                             <div class="prog-bar">

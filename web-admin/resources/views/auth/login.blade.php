@@ -352,13 +352,23 @@
 @media (max-width: 900px) {
   .auth-shell            { grid-template-columns: 1fr 1fr; }
 }
+.mobile-login-brand {
+  display: none;
+}
+
 @media (max-width: 640px) {
-  .auth-wrap             { padding: 1rem .75rem; align-items: flex-start; }
-  .auth-shell            { grid-template-columns: 1fr; border-radius: 16px; }
+  .auth-wrap             { min-height: 100dvh; padding: 1.25rem .85rem calc(1.5rem + env(safe-area-inset-bottom, 0px)); align-items: center; }
+  .auth-shell            { grid-template-columns: 1fr; border-radius: 18px; }
   .auth-hero             { display: none; }
-  .auth-form-side        { padding: 0 1.25rem 2rem 1.25rem; }
-  .form-accent-bar       { margin: 0 -1.25rem 1.5rem -1.25rem; }
-  .form-title            { font-size: 1.4rem; }
+  .auth-form-side        { padding: 0 1.25rem 1.85rem 1.25rem; }
+  .form-accent-bar       { margin: 0 -1.25rem 1.35rem -1.25rem; }
+  .form-title            { font-size: 1.45rem; }
+  .field-input           { font-size: 16px !important; }
+  .btn-submit            { min-height: 48px; }
+  .mobile-login-brand    {
+    display: flex; align-items: center; gap: .65rem;
+    margin-bottom: 1.1rem;
+  }
 }
 </style>
 @endpush
@@ -406,6 +416,18 @@
     <!-- RIGHT FORM -->
     <div class="auth-form-side">
       <div class="form-accent-bar"></div>
+
+      <div class="mobile-login-brand">
+        <div style="width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#1a6fcf,#12a98a);color:#fff;flex-shrink:0;">
+          <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div>
+          <div style="font-weight:900;font-size:1.05rem;letter-spacing:.08em;color:#0d1b2e;line-height:1.1;">MYBANK</div>
+          <div style="font-size:.76rem;color:#6b7e96;font-weight:600;">Portal Administrativo</div>
+        </div>
+      </div>
 
       <div class="form-head">
         <h2 class="form-title">Iniciar sesi&oacute;n</h2>

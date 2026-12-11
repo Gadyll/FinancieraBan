@@ -236,6 +236,12 @@ def create_payment_ticket_pdf(
         raise ValueError("Conflicto concurrente al generar el folio del ticket. Intenta de nuevo.")
 
     client = db.query(Client).filter(Client.id == loan.client_id).first()
+    rem_balance = (
+        db.query(func.coalesce(func.sum(LoanSchedule.amount_due), 0))
+        .filter(LoanSchedule.loan_id == loan.id, LoanSchedule.status != ScheduleStatus.PAID)
+        .scalar()
+    )
+    pay_count = db.query(func.count(Payment.id)).filter(Payment.loan_id == loan.id).scalar()
     pdf_abs_path = os.path.join(base_dir, "storage", "tickets", f"{ticket_number}.pdf")
     payload = build_ticket_pdf_payload(
         client=client,
@@ -244,6 +250,10 @@ def create_payment_ticket_pdf(
         payment_method=method_enum.value,
         applied=applied,
     )
+    payload["loan"]["remaining_balance"] = str(rem_balance or 0)
+    payload["payment"]["payment_number"] = int(pay_count or 1)
+    payload["payment"]["notes"] = payment.notes or ""
+    payload["payment"]["paid_at_formatted"] = local_now().strftime("%d/%m/%Y %H:%M")
     render_ticket_pdf(pdf_abs_path, ticket_number, payload)
 
     pdf_url = f"/api/v1/tickets/{ticket_number}/pdf"

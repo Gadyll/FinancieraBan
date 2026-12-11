@@ -232,6 +232,28 @@
     text-decoration: underline;
     margin-left: auto;
 }
+
+/* ── Adaptación móvil para filtros de columna y barra de búsqueda ── */
+@media (max-width: 640px) {
+    .col-filter-popover,
+    .col-filter-popover.popover-right {
+        position: fixed !important;
+        left: 12px !important;
+        right: 12px !important;
+        top: auto !important;
+        bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+        min-width: 0 !important;
+        max-width: calc(100vw - 24px) !important;
+        z-index: 10300 !important;
+        padding: 1rem !important;
+        border-radius: 16px !important;
+        box-shadow: 0 20px 50px rgba(13, 27, 46, 0.34), 0 0 0 100vmax rgba(13, 27, 46, 0.28) !important;
+    }
+    .filter-toggle-btn {
+        flex: 1;
+        justify-content: center;
+    }
+}
 </style>
 @endpush
 
@@ -537,7 +559,7 @@
                                     </div>
                                 </th>
 
-                                <th style="width: 50px; text-align: center;">Acciones</th>
+                                <th style="width: 230px; text-align: right;">Acciones</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -599,10 +621,10 @@
                                     <td>
                                         @if($cid)
                                             @if($myRole === 'ADMIN')
-                                                <form method="POST" action="{{ route('clients.assign', ['clientId'=>$cid]) }}" style="margin:0;">
+                                                <form method="POST" action="{{ route('clients.assign', ['clientId'=>$cid], false) }}" style="margin:0;">
                                                     @csrf
                                                     <div class="assign-inline">
-                                                        <select name="user_id" onchange="this.form.submit()" required>
+                                                        <select name="user_id" onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()" required>
                                                             <option value="">— Sin asignar —</option>
                                                             @foreach($collectors as $u)
                                                                 <option value="{{ $u['id'] }}" @selected(($c['assigned_user_id']??null)==$u['id'])>
@@ -628,56 +650,65 @@
                                     <td class="mono cell-muted" style="font-size:.82rem;">
                                         {{ $nextDue ?? '—' }}
                                     </td>
-                                    <td style="text-align: center;">
+                                    <td style="text-align: right; white-space: nowrap;">
                                         @if($cid)
-                                            <div class="meatball-menu">
-                                                <button class="meatball-btn" type="button" aria-label="Acciones">
-                                                    <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24">
-                                                        <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
-                                                    </svg>
+                                            <div style="display:inline-flex; align-items:center; gap:.35rem; justify-content:flex-end;">
+                                                <a href="{{ route('clients.show', ['clientId'=>$cid]) }}" class="btn btn-ghost btn-sm" title="Ver perfil y aval">
+                                                    Perfil
+                                                </a>
+                                                <a href="{{ route('loans.create', ['client_id'=>$cid]) }}" class="btn btn-primary btn-sm" title="Asignar préstamo">
+                                                    + Préstamo
+                                                </a>
+                                                <button type="button" class="btn btn-ghost btn-sm" onclick='openEdit({{ $cid }}, @json($c))' title="Editar cliente y aval">
+                                                    Editar
                                                 </button>
-                                                <div class="meatball-dropdown">
-                                                    <a href="{{ route('clients.show', ['clientId'=>$cid]) }}" class="meatball-item">
-                                                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                            <path stroke-linecap="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+                                                <div class="meatball-menu">
+                                                    <button class="meatball-btn" type="button" aria-label="Más acciones">
+                                                        <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24">
+                                                            <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
                                                         </svg>
-                                                        Ver Perfil
-                                                    </a>
-                                                    <a href="{{ route('loans.create', ['client_id'=>$cid]) }}" class="meatball-item">
-                                                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                            <path stroke-linecap="round" d="M12 5v14M5 12h14"/>
-                                                        </svg>
-                                                        Nuevo Préstamo
-                                                    </a>
-                                                    @if($myRole === 'ADMIN' || ($myRole === 'USER' && ($c['assigned_user_id'] ?? null) == $myId))
+                                                    </button>
+                                                    <div class="meatball-dropdown">
+                                                        <a href="{{ route('clients.show', ['clientId'=>$cid]) }}" class="meatball-item">
+                                                            <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                <path stroke-linecap="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+                                                            </svg>
+                                                            Ver Perfil y Aval
+                                                        </a>
+                                                        <a href="{{ route('loans.create', ['client_id'=>$cid]) }}" class="meatball-item">
+                                                            <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                <path stroke-linecap="round" d="M12 5v14M5 12h14"/>
+                                                            </svg>
+                                                            Asignar Préstamo
+                                                        </a>
                                                         <button type="button" class="meatball-item" onclick='openEdit({{ $cid }}, @json($c))'>
                                                             <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                                                 <path stroke-linecap="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                                                             </svg>
-                                                            Editar Cliente
+                                                            Editar Cliente / Aval
                                                         </button>
-                                                    @endif
-                                                    @if($myRole === 'ADMIN')
-                                                        @if($loanSt !== null && $loanSt !== 'SIN_PRESTAMO')
-                                                            <button type="button" class="meatball-item text-danger" onclick="showToast('No se puede eliminar un cliente con préstamos registrados.', 'danger')">
-                                                                <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                                    <polyline points="3 6 5 6 21 6"/><path stroke-linecap="round" d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/>
-                                                                </svg>
-                                                                Borrar Cliente
-                                                            </button>
-                                                        @else
-                                                            <form method="POST" action="{{ route('clients.destroy', ['clientId' => $cid]) }}" style="display:inline;">
-                                                                @csrf
-                                                                @method('DELETE')
-                                                                <button type="submit" class="meatball-item text-danger btn-confirm" data-confirm-text="¿Confirmar borrar?">
+                                                        @if($myRole === 'ADMIN')
+                                                            @if($loanSt !== null && $loanSt !== 'SIN_PRESTAMO')
+                                                                <button type="button" class="meatball-item text-danger" onclick="showToast('No se puede eliminar un cliente con préstamos registrados.', 'danger')">
                                                                     <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                                                         <polyline points="3 6 5 6 21 6"/><path stroke-linecap="round" d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/>
                                                                     </svg>
                                                                     Borrar Cliente
                                                                 </button>
-                                                            </form>
+                                                            @else
+                                                                <form method="POST" action="{{ route('clients.destroy', ['clientId' => $cid], false) }}" style="margin:0;">
+                                                                    @csrf
+                                                                    @method('DELETE')
+                                                                    <button type="submit" class="meatball-item text-danger btn-confirm" data-confirm-text="¿Confirmar borrar?">
+                                                                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                                            <polyline points="3 6 5 6 21 6"/><path stroke-linecap="round" d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/>
+                                                                        </svg>
+                                                                        Borrar Cliente
+                                                                    </button>
+                                                                </form>
+                                                            @endif
                                                         @endif
-                                                    @endif
+                                                    </div>
                                                 </div>
                                             </div>
                                         @endif
@@ -719,7 +750,7 @@
         </h3>
         <button type="button" class="drawer-close" onclick="closeDrawer('registerClientDrawer')">✕</button>
     </div>
-    <form method="POST" action="{{ route('clients.store') }}" id="registerClientForm" autocomplete="off" novalidate>
+    <form method="POST" action="{{ route('clients.store', [], false) }}" id="registerClientForm" autocomplete="off" novalidate>
         @csrf
         <input type="hidden" name="_form_context" value="create_client">
         <div class="drawer-body" id="registerDrawerBody">
@@ -1211,7 +1242,7 @@ function openEdit(id, data){
     const editForm = document.getElementById('editForm');
     clearFormValidationState(editForm, 'editValidationBanner', 'editValidationList');
 
-    editForm.action = '/clients/' + id;
+    editForm.setAttribute('action', '/clients/' + id);
     const idHidden = document.getElementById('e_client_id');
     if (idHidden) idHidden.value = id;
 

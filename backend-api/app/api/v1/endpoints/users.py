@@ -27,6 +27,11 @@ class ResetPasswordRequest(BaseModel):
         return UserCreate.validate_password_strength(v.strip())
 
 
+class UserUpdateRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    email: str = Field(..., min_length=5, max_length=120)
+
+
 @router.get("", response_model=list[UserOut])
 def list_users(
     skip: int = 0,
@@ -111,6 +116,49 @@ def get_user(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Usuario no encontrado.")
+    return user
+
+
+@router.patch("/{user_id}", response_model=UserOut)
+def update_user(
+    user_id: int,
+    payload: UserUpdateRequest,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado.")
+
+    if user.role == UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="No puedes modificar un ADMIN.")
+
+    clean_username = payload.username.strip()
+    clean_email = payload.email.strip().lower()
+    if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
+        raise HTTPException(status_code=422, detail="Ingresa un correo electrónico válido.")
+
+    dup = (
+        db.query(User)
+        .filter(
+            User.id != user_id,
+            or_(
+                func.lower(User.username) == clean_username.lower(),
+                func.lower(User.email) == clean_email,
+            ),
+        )
+        .first()
+    )
+    if dup:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="El nombre de usuario o correo electrónico ya pertenece a otro usuario.",
+        )
+
+    user.username = clean_username
+    user.email = clean_email
+    db.commit()
+    db.refresh(user)
     return user
 
 

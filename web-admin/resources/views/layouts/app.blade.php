@@ -1,10 +1,20 @@
+@php
+    $me = request()->attributes->get('mybank_verified_user') ?? session('mybank_user');
+    $meId = is_array($me) ? (string) ($me['id'] ?? '') : '';
+    $meRole = is_array($me) ? strtoupper((string) ($me['role'] ?? '')) : '';
+    $meUsername = is_array($me) ? (string) ($me['username'] ?? '—') : '—';
+    $isAdmin = ($meRole === 'ADMIN');
+@endphp
 <!doctype html>
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="description" content="Panel administrativo FinancieraBan - Gestión financiera">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="mybank-user-id" content="{{ $meId }}">
+    <meta name="mybank-user-role" content="{{ $meRole }}">
+    <meta name="mybank-username" content="{{ $meUsername }}">
     <title>@yield('title', 'MYBANK Admin')</title>
     {{-- Carga asíncrona no bloqueante de tipografía para First Paint instantáneo (0 ms bloqueo de red externa) --}}
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -38,7 +48,7 @@
 <div id="mybPageStyles">@stack('styles')</div>
 
 {{-- ══════════════ TOPBAR ══════════════ --}}
-<header class="topbar">
+<header class="topbar" id="mybTopbar">
     <div class="topbar-inner">
 
         {{-- Brand --}}
@@ -59,8 +69,20 @@
         </button>
 
         {{-- Navegación --}}
-        @php $me = session('mybank_user'); $isAdmin = ($me['role'] ?? '') === 'ADMIN'; @endphp
         <nav id="mainNav">
+            <div class="mobile-nav-user">
+                <div style="display:flex;align-items:center;gap:.5rem;min-width:0;">
+                    <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="flex-shrink:0;">
+                        <circle cx="12" cy="8" r="4"/><path stroke-linecap="round" d="M4 20v-1a5 5 0 015-5h6a5 5 0 015 5v1"/>
+                    </svg>
+                    <span style="font-weight:800;font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ $meUsername }}</span>
+                </div>
+                @if($isAdmin)
+                    <span class="role-chip role-chip--admin" style="flex-shrink:0;">ADMIN</span>
+                @else
+                    <span class="role-chip role-chip--user" style="flex-shrink:0;">COBRADOR</span>
+                @endif
+            </div>
             <ul class="nav-links">
                 <li>
                     <a href="{{ route('dashboard') }}" class="{{ request()->routeIs('dashboard') ? 'active' : '' }}">
@@ -125,7 +147,7 @@
                 <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="8" r="4"/><path stroke-linecap="round" d="M4 20v-1a5 5 0 015-5h6a5 5 0 015 5v1"/>
                 </svg>
-                {{ $me['username'] ?? '—' }}
+                {{ $meUsername }}
             </span>
             @if($isAdmin)
                 <span class="role-chip role-chip--admin" title="Administrador — acceso completo">
@@ -157,11 +179,34 @@
 </header>
 
 {{-- ══════════════ MAIN ══════════════ --}}
+@php
+    $__mybFlashes = [];
+    if (session('success')) $__mybFlashes[] = ['msg' => session('success'), 'type' => 'success'];
+    if (session('ok'))      $__mybFlashes[] = ['msg' => session('ok'),      'type' => 'success'];
+    if (session('error'))   $__mybFlashes[] = ['msg' => session('error'),   'type' => 'danger'];
+    if (session('info'))    $__mybFlashes[] = ['msg' => session('info'),    'type' => 'info'];
+    if (session('warning')) $__mybFlashes[] = ['msg' => session('warning'), 'type' => 'warning'];
+    if ($errors->any()) {
+        foreach ($errors->all() as $__eMsg) {
+            $__mybFlashes[] = ['msg' => $__eMsg, 'type' => 'danger'];
+        }
+    }
+@endphp
 <main class="page" id="mybPageMain">
+    <div id="mybFlashPayload" data-flashes='@json($__mybFlashes)' style="display:none;"></div>
     <div class="container">
         @if(session('ok'))
             <div style="background: rgba(18,169,138,.1); border: 1px solid rgba(18,169,138,.3); color: #0e8568; padding: .75rem 1rem; border-radius: 8px; margin-bottom: 1.5rem; font-size: .9rem; font-weight: 600;">
                 {{ session('ok') }}
+            </div>
+        @endif
+
+        @if(session('warning'))
+            <div style="background: rgba(217,119,6,.1); border: 1px solid rgba(217,119,6,.32); color: #92400e; padding: .75rem 1rem; border-radius: 8px; margin-bottom: 1.5rem; font-size: .9rem; font-weight: 600; display: flex; align-items: center; gap: .55rem;">
+                <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" style="flex-shrink:0;">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                </svg>
+                <span>{{ session('warning') }}</span>
             </div>
         @endif
 
@@ -182,8 +227,8 @@
 <div id="drawerBackdrop" class="drawer-backdrop"></div>
 
 <script>
-// Global Toast System
-function showToast(message, type = 'success') {
+// Global Toast & Drawer System (protegido contra re-declaración)
+window.showToast = window.showToast || function(message, type = 'success') {
     const container = document.getElementById('toastContainer');
     if (!container) return;
     const toast = document.createElement('div');
@@ -206,28 +251,22 @@ function showToast(message, type = 'success') {
     toast.appendChild(msgSpan);
     container.appendChild(toast);
     
-    setTimeout(() => {
-        toast.classList.add('show');
-    }, 10);
-    
+    setTimeout(() => { toast.classList.add('show'); }, 10);
     setTimeout(() => {
         toast.classList.remove('show');
-        setTimeout(() => {
-            toast.remove();
-        }, 300);
+        setTimeout(() => { toast.remove(); }, 300);
     }, 4500);
-}
+};
 
-// Global Drawer System
-function openDrawer(id) {
+window.openDrawer = window.openDrawer || function(id) {
     const drawer = document.getElementById(id);
     const backdrop = document.getElementById('drawerBackdrop');
     if (!drawer) return;
     drawer.classList.add('open');
     if (backdrop) backdrop.classList.add('show');
-}
+};
 
-function closeDrawer(id) {
+window.closeDrawer = window.closeDrawer || function(id) {
     const drawer = document.getElementById(id);
     const backdrop = document.getElementById('drawerBackdrop');
     if (drawer) drawer.classList.remove('open');
@@ -236,17 +275,36 @@ function closeDrawer(id) {
     if (openDrawers.length === 0 && backdrop) {
         backdrop.classList.remove('show');
     }
-}
+};
 
-function revertConfirmButton(btn) {
-    if (btn.classList.contains('btn-confirm-pending')) {
+window.revertConfirmButton = window.revertConfirmButton || function(btn) {
+    if (btn && btn.classList.contains('btn-confirm-pending')) {
         btn.classList.remove('btn-confirm-pending');
-        btn.innerHTML = btn.getAttribute('data-original-html');
+        const orig = btn.getAttribute('data-original-html');
+        if (orig !== null) btn.innerHTML = orig;
         btn.removeAttribute('data-original-html');
         delete btn.dataset.confirmTimer;
     }
-}
+};
 
+window.consumeMybFlashes = window.consumeMybFlashes || function() {
+    const el = document.getElementById('mybFlashPayload');
+    if (!el) return;
+    const raw = el.getAttribute('data-flashes');
+    el.removeAttribute('data-flashes');
+    if (!raw) return;
+    try {
+        const items = JSON.parse(raw);
+        if (Array.isArray(items)) {
+            items.forEach(it => {
+                if (it && it.msg) window.showToast(it.msg, it.type || 'info');
+            });
+        }
+    } catch {}
+};
+
+if (!window.__mybLayoutBooted) {
+window.__mybLayoutBooted = true;
 (function(){
     // Mobile Navigation Toggle
     var btn = document.getElementById('navToggle');
@@ -278,6 +336,189 @@ function revertConfirmButton(btn) {
     let activePrefetchAbort = null;
     let prefetchBusy = false;
     const prefetchQueue = [];
+    let redirectingSessionSync = false;
+
+    const AUTH_SYNC_CHANNEL_NAME = 'mybank_auth_sync';
+    const AUTH_SYNC_STORAGE_KEY  = 'mybank_active_tab_auth';
+    let authBroadcastChannel = null;
+    try {
+        if (typeof BroadcastChannel !== 'undefined') {
+            authBroadcastChannel = new BroadcastChannel(AUTH_SYNC_CHANNEL_NAME);
+        }
+    } catch {}
+
+    function getMetaContent(name) {
+        const el = document.querySelector('meta[name="' + name + '"]');
+        return el ? (el.getAttribute('content') || '') : '';
+    }
+
+    function getTabUserId() {
+        return getMetaContent('mybank-user-id');
+    }
+
+    function getTabUserRole() {
+        return getMetaContent('mybank-user-role').toUpperCase();
+    }
+
+    function getTabUsername() {
+        return getMetaContent('mybank-username');
+    }
+
+    function getCsrfToken() {
+        return getMetaContent('csrf-token');
+    }
+
+    function syncCsrfTokensInDom(newToken) {
+        if (!newToken) return;
+        const curCsrf = document.querySelector('meta[name="csrf-token"]');
+        if (curCsrf) curCsrf.setAttribute('content', newToken);
+        document.querySelectorAll('input[name="_token"]').forEach(inp => {
+            inp.value = newToken;
+        });
+    }
+
+    function broadcastTabAuthState(payload) {
+        try {
+            localStorage.setItem(AUTH_SYNC_STORAGE_KEY, JSON.stringify(payload));
+        } catch {}
+        try {
+            if (authBroadcastChannel) authBroadcastChannel.postMessage(payload);
+        } catch {}
+    }
+
+    function triggerHardSessionRedirect(targetUrl) {
+        if (redirectingSessionSync) return;
+        redirectingSessionSync = true;
+        clearTurboCache();
+        try { sessionStorage.setItem('myb_invalidate_turbo', '1'); } catch {}
+        if (activeNavAbort) {
+            try { activeNavAbort.abort(); } catch {}
+            activeNavAbort = null;
+        }
+        window.location.replace(targetUrl || '/dashboard');
+    }
+
+    function handleExternalAuthSync(state) {
+        if (!state || typeof state !== 'object' || redirectingSessionSync) return;
+        if (state.auth === false) {
+            triggerHardSessionRedirect('/login');
+            return;
+        }
+        if (state.auth === true) {
+            const incomingUid  = String(state.uid || '');
+            const incomingRole = String(state.role || '').toUpperCase();
+            const curUid       = getTabUserId();
+            const curRole      = getTabUserRole();
+
+            if ((incomingUid && curUid && incomingUid !== curUid) || (incomingRole && curRole && incomingRole !== curRole)) {
+                triggerHardSessionRedirect('/dashboard');
+            }
+        }
+    }
+
+    if (authBroadcastChannel) {
+        authBroadcastChannel.onmessage = function(ev) {
+            handleExternalAuthSync(ev ? ev.data : null);
+        };
+    }
+
+    window.addEventListener('storage', function(ev) {
+        if (ev.key === AUTH_SYNC_STORAGE_KEY && ev.newValue) {
+            try {
+                handleExternalAuthSync(JSON.parse(ev.newValue));
+            } catch {}
+        }
+    });
+
+    // Anunciar a otras pestañas abiertas la identidad autenticada real de esta pestaña al cargar
+    if (getTabUserId()) {
+        broadcastTabAuthState({
+            auth: true,
+            uid: getTabUserId(),
+            role: getTabUserRole(),
+            username: getTabUsername(),
+            ts: Date.now(),
+        });
+    }
+
+    // Verificación ligera contra /session/status al volver a enfocar o mostrar una pestaña en segundo plano
+    let lastStatusCheckTs = Date.now();
+    let statusCheckInFlight = false;
+
+    async function verifyLiveSessionStatus(force) {
+        if (redirectingSessionSync || statusCheckInFlight) return;
+        const now = Date.now();
+        if (!force && (now - lastStatusCheckTs) < 2500) return;
+        lastStatusCheckTs = now;
+        statusCheckInFlight = true;
+
+        try {
+            const resp = await fetch('/session/status', {
+                method: 'GET',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (data && data.csrf_token) {
+                syncCsrfTokensInDom(data.csrf_token);
+            }
+            if (!data || data.authenticated === false) {
+                broadcastTabAuthState({ auth: false, ts: Date.now() });
+                triggerHardSessionRedirect('/login');
+                return;
+            }
+            const serverUid  = String(data.user_id ?? '');
+            const serverRole = String(data.role ?? '').toUpperCase();
+            if ((serverUid && getTabUserId() && serverUid !== getTabUserId()) ||
+                (serverRole && getTabUserRole() && serverRole !== getTabUserRole())) {
+                triggerHardSessionRedirect('/dashboard');
+            }
+        } catch {
+            // Ignorar fallos transitorios de conectividad
+        } finally {
+            statusCheckInFlight = false;
+        }
+    }
+
+    document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible') {
+            verifyLiveSessionStatus(false);
+        }
+    });
+    window.addEventListener('focus', function() {
+        verifyLiveSessionStatus(false);
+    });
+
+    function inspectResponseSessionGuard(resp, fallbackRedirect) {
+        const authRedirect = resp.headers.get('X-MyBank-Auth-Redirect');
+        const respUid      = resp.headers.get('X-MyBank-User-Id') || '';
+        const respRole     = (resp.headers.get('X-MyBank-User-Role') || '').toUpperCase();
+        const finalUrl     = resp.url || '';
+
+        if (resp.status === 401 || finalUrl.includes('/login')) {
+            broadcastTabAuthState({ auth: false, ts: Date.now() });
+            triggerHardSessionRedirect(authRedirect || '/login');
+            return true;
+        }
+
+        if (resp.status === 409 || resp.status === 403 || resp.status === 419 || authRedirect) {
+            triggerHardSessionRedirect(authRedirect || fallbackRedirect || '/dashboard');
+            return true;
+        }
+
+        if ((respUid && getTabUserId() && respUid !== getTabUserId()) ||
+            (respRole && getTabUserRole() && respRole !== getTabUserRole())) {
+            triggerHardSessionRedirect('/dashboard');
+            return true;
+        }
+
+        return false;
+    }
 
     function startProgress() {
         if (!navProgress) return;
@@ -327,7 +568,10 @@ function revertConfirmButton(btn) {
             activePrefetchAbort = null;
         }
     }
-    window.MyBankTurbo = { clearCache: clearTurboCache };
+    window.MyBankTurbo = {
+        clearCache: clearTurboCache,
+        visit: function(url) { return navigateTurbo(url, true); }
+    };
 
     // Si venimos de una redirección tras POST/PATCH/DELETE, asegurar caché limpia
     try {
@@ -404,17 +648,29 @@ function revertConfirmButton(btn) {
         window.__mybCleanupCtrl = new AbortController();
         window.__mybPageSignal  = window.__mybCleanupCtrl.signal;
 
-        // 2. Cerrar drawers/backdrops abiertos al cambiar de página
+        // 2. Cerrar drawers/backdrops y menús flotantes abiertos al cambiar de página
         if (!isSilentRevalidate) {
             document.querySelectorAll('.drawer.open').forEach(d => d.classList.remove('open'));
             const bd = document.getElementById('drawerBackdrop');
             if (bd) bd.classList.remove('show');
+            closeAllMeatballMenus();
         }
 
-        // 3. Sincronizar CSRF token y <title>
+        // 3. Verificar que el HTML recibido pertenezca al mismo usuario y rol que el Topbar activo
+        const docUidMeta  = doc.querySelector('meta[name="mybank-user-id"]');
+        const docRoleMeta = doc.querySelector('meta[name="mybank-user-role"]');
+        const docUid      = docUidMeta ? (docUidMeta.getAttribute('content') || '') : '';
+        const docRole     = docRoleMeta ? (docRoleMeta.getAttribute('content') || '').toUpperCase() : '';
+
+        if ((docUid && getTabUserId() && docUid !== getTabUserId()) ||
+            (docRole && getTabUserRole() && docRole !== getTabUserRole())) {
+            triggerHardSessionRedirect('/dashboard');
+            return false;
+        }
+
+        // 4. Sincronizar CSRF token y <title>
         const newCsrf = doc.querySelector('meta[name="csrf-token"]');
-        const curCsrf = document.querySelector('meta[name="csrf-token"]');
-        if (newCsrf && curCsrf) curCsrf.setAttribute('content', newCsrf.getAttribute('content') || '');
+        if (newCsrf) syncCsrfTokensInDom(newCsrf.getAttribute('content') || '');
         if (doc.title) document.title = doc.title;
 
         // 4. Intercambiar estilos, contenido principal y scripts de la vista
@@ -436,9 +692,14 @@ function revertConfirmButton(btn) {
             window.scrollTo(0, 0);
         }
 
-        // 5. Ejecutar scripts de la nueva vista (inline en main + @stack('scripts'))
+        // 5. Ejecutar scripts de la nueva vista (tanto en contenedor principal como en bloque de scripts)
         executeScriptsInContainer(curMain);
         executeScriptsInContainer(curScripts);
+
+        // 6. Mostrar notificaciones flash si vienen en la respuesta
+        if (!isSilentRevalidate && typeof window.consumeMybFlashes === 'function') {
+            window.consumeMybFlashes();
+        }
 
         return true;
     }
@@ -447,25 +708,28 @@ function revertConfirmButton(btn) {
         const resp = await fetch(targetUrl, {
             method: 'GET',
             credentials: 'same-origin',
+            cache: 'no-store',
             signal,
             headers: {
                 'Accept': 'text/html, application/xhtml+xml',
                 'X-Requested-With': 'XMLHttpRequest',
                 'X-MyBank-Turbo': '1',
+                'X-MyBank-Tab-User': getTabUserId(),
+                'X-MyBank-Tab-Role': getTabUserRole(),
                 ...(isRevalidate ? { 'X-MyBank-Revalidate': '1' } : {}),
             },
         });
-        const finalUrl = resp.url || targetUrl;
-        if (finalUrl.includes('/login')) {
-            window.location.href = finalUrl;
-            return null;
+        if (inspectResponseSessionGuard(resp, '/dashboard')) {
+            return { redirected: true };
         }
+        const finalUrl = resp.url || targetUrl;
         if (!resp.ok) return null;
         const html = await resp.text();
-        return { html, finalUrl };
+        return { html, finalUrl, redirected: false };
     }
 
     async function navigateTurbo(targetUrl, pushHistory = true) {
+        if (redirectingSessionSync) return;
         const key = normalizeCacheKey(targetUrl);
 
         // Cancelar cualquier prefetch o navegación previa en vuelo para no encolar peticiones en PHP
@@ -493,7 +757,7 @@ function revertConfirmButton(btn) {
                 activePrefetchAbort = bgCtrl;
                 fetchTurboHtml(targetUrl, bgCtrl.signal, true)
                     .then(res => {
-                        if (!res) return;
+                        if (!res || res.redirected || !res.html) return;
                         storeCache(res.finalUrl, res.html);
                         if (normalizeCacheKey(window.location.href) === normalizeCacheKey(res.finalUrl)) {
                             renderHtmlDocument(res.html, res.finalUrl, false, true);
@@ -511,15 +775,18 @@ function revertConfirmButton(btn) {
 
         try {
             const res = await fetchTurboHtml(targetUrl, navCtrl.signal, false);
-            if (!res) {
-                if (!navCtrl.signal.aborted) window.location.href = targetUrl;
+            if (res && res.redirected) {
+                return;
+            }
+            if (!res || !res.html) {
+                if (!navCtrl.signal.aborted && !redirectingSessionSync) window.location.href = targetUrl;
                 return;
             }
             storeCache(res.finalUrl, res.html);
             renderHtmlDocument(res.html, res.finalUrl, pushHistory, false);
         } catch (err) {
             if (err && err.name === 'AbortError') return;
-            window.location.href = targetUrl;
+            if (!redirectingSessionSync) window.location.href = targetUrl;
         } finally {
             if (activeNavAbort === navCtrl) {
                 activeNavAbort = null;
@@ -542,6 +809,7 @@ function revertConfirmButton(btn) {
             activePrefetchAbort = ctrl;
             try {
                 const res = await fetchTurboHtml(nextUrl, ctrl.signal, false);
+                if (res && res.redirected) break;
                 if (res && res.html) {
                     storeCache(res.finalUrl, res.html);
                 }
@@ -608,28 +876,127 @@ function revertConfirmButton(btn) {
         navigateTurbo(a.href, true);
     });
 
-    // Interceptar formularios: GET navega vía Turbo; POST/PATCH/DELETE invalida toda la caché de inmediato
+    // Envío asíncrono sin recarga completa para formularios POST/PATCH/DELETE (ej. activar/desactivar cobradores, editar, borrar)
+    async function submitFormTurbo(form) {
+        if (!form || form.dataset.submitting === '1') return;
+        const rawAction = form.getAttribute('action') || window.location.href;
+        let actionUrl;
+        try { actionUrl = new URL(rawAction, window.location.origin); } catch { form.submit(); return; }
+
+        if (actionUrl.origin !== window.location.origin || actionUrl.pathname.startsWith('/logout') || actionUrl.pathname.startsWith('/login')) {
+            form.submit();
+            return;
+        }
+
+        form.dataset.submitting = '1';
+        clearTurboCache();
+        closeAllMeatballMenus();
+        startProgress();
+
+        if (activeNavAbort) {
+            activeNavAbort.abort();
+            activeNavAbort = null;
+        }
+        const submitCtrl = new AbortController();
+        activeNavAbort = submitCtrl;
+
+        try {
+            const fd = new FormData(form);
+            const activeCsrf = getCsrfToken();
+            if (activeCsrf) {
+                fd.set('_token', activeCsrf);
+            }
+            const tabUid  = getTabUserId();
+            const tabRole = getTabUserRole();
+            if (tabUid)  fd.set('_tab_user_id', tabUid);
+            if (tabRole) fd.set('_tab_user_role', tabRole);
+
+            const resp = await fetch(actionUrl.href, {
+                method: 'POST',
+                body: fd,
+                credentials: 'same-origin',
+                cache: 'no-store',
+                signal: submitCtrl.signal,
+                headers: {
+                    'Accept': 'text/html, application/xhtml+xml',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-MyBank-Turbo': '1',
+                    'X-CSRF-TOKEN': activeCsrf,
+                    'X-MyBank-Tab-User': tabUid,
+                    'X-MyBank-Tab-Role': tabRole,
+                },
+            });
+
+            if (inspectResponseSessionGuard(resp, '/dashboard')) {
+                return;
+            }
+
+            const finalUrl = resp.url || window.location.href;
+            const html = await resp.text();
+            if (resp.status >= 500) {
+                window.showToast('Ocurrió un error en el servidor. Intenta nuevamente.', 'danger');
+                return;
+            }
+
+            const swapped = renderHtmlDocument(html, finalUrl, true, false);
+            if (swapped) {
+                storeCache(finalUrl, html);
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            if (!redirectingSessionSync) {
+                form.removeAttribute('data-submitting');
+                form.submit();
+            }
+        } finally {
+            form.removeAttribute('data-submitting');
+            if (activeNavAbort === submitCtrl) {
+                activeNavAbort = null;
+                finishProgress();
+            }
+        }
+    }
+
+    // Interceptar formularios: GET y POST/PATCH/DELETE navegan vía Turbo sin perder interactividad
+    // IMPORTANTE: usar siempre form.getAttribute('action') para evitar DOM Clobbering cuando un campo se llama name="action"
     document.addEventListener('submit', (e) => {
         if (e.defaultPrevented) return;
         const form = e.target;
         if (!form || form.tagName !== 'FORM' || form.hasAttribute('data-no-turbo')) return;
+
         const method = (form.getAttribute('method') || 'GET').toUpperCase();
+        const rawActionAttr = form.getAttribute('action');
+        let actionUrl;
+        try {
+            actionUrl = new URL(rawActionAttr ? rawActionAttr : window.location.pathname, window.location.origin);
+        } catch {
+            return;
+        }
+        if (actionUrl.origin !== window.location.origin) return;
+
         if (method === 'GET') {
-            let actionUrl;
-            try { actionUrl = new URL(form.action || window.location.href, window.location.origin); } catch { return; }
-            if (actionUrl.origin !== window.location.origin) return;
             e.preventDefault();
             const fd = new FormData(form);
             const params = new URLSearchParams();
             for (const [k, v] of fd.entries()) {
-                if (typeof v === 'string') params.append(k, v);
+                if (typeof v === 'string' && v.trim() !== '') {
+                    params.append(k, v);
+                }
             }
             actionUrl.search = params.toString();
             navigateTurbo(actionUrl.href, true);
         } else {
-            clearTurboCache();
-            try { sessionStorage.setItem('myb_invalidate_turbo', '1'); } catch {}
-            startProgress();
+            if (actionUrl.pathname.startsWith('/logout') || actionUrl.pathname.startsWith('/login')) {
+                if (actionUrl.pathname.startsWith('/logout')) {
+                    broadcastTabAuthState({ auth: false, ts: Date.now() });
+                }
+                clearTurboCache();
+                try { sessionStorage.setItem('myb_invalidate_turbo', '1'); } catch {}
+                startProgress();
+                return;
+            }
+            e.preventDefault();
+            submitFormTurbo(form);
         }
     });
 
@@ -637,10 +1004,13 @@ function revertConfirmButton(btn) {
     window.addEventListener('popstate', () => {
         navigateTurbo(window.location.href, false);
     });
-    window.addEventListener('pageshow', () => {
+    window.addEventListener('pageshow', (ev) => {
         if (navProgress) {
             navProgress.style.width = '0';
             navProgress.style.opacity = '0';
+        }
+        if (ev && ev.persisted) {
+            verifyLiveSessionStatus(true);
         }
     });
 
@@ -655,34 +1025,75 @@ function revertConfirmButton(btn) {
         });
     }
 
-    // Global Event Listener for Dropdowns and Confirmations
+    // Global Event Listener for Dropdowns, Mobile Keyboard Focus, and Confirmations
+    function closeAllMeatballMenus() {
+        document.querySelectorAll('.meatball-dropdown.show').forEach(d => {
+            d.classList.remove('show', 'is-fixed');
+            d.style.top = '';
+            d.style.left = '';
+            const m = d.closest('.meatball-menu');
+            if (m) m.classList.remove('active');
+        });
+    }
+
+    window.addEventListener('scroll', closeAllMeatballMenus, { passive: true });
+    window.addEventListener('resize', closeAllMeatballMenus, { passive: true });
+
+    // En teléfonos (iOS/Android), centrar suavemente el campo activo dentro del drawer al abrirse el teclado
+    document.addEventListener('focusin', function(e) {
+        const el = e.target;
+        if (!el || !el.matches('input, select, textarea')) return;
+        const drawerBody = el.closest('.drawer-body');
+        if (drawerBody && window.innerWidth <= 860) {
+            setTimeout(() => {
+                try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {}
+            }, 260);
+        }
+    });
+
     document.addEventListener('click', function(e) {
-        // Meatball Menu Dropdown
+        // Meatball Menu Dropdown (posicionamiento fijo inteligente para nunca cortarse dentro de tablas con scroll)
         const meatBtn = e.target.closest('.meatball-btn');
         if (meatBtn) {
             e.preventDefault();
             e.stopPropagation();
             const menu = meatBtn.closest('.meatball-menu');
             const dropdown = menu.querySelector('.meatball-dropdown');
-            
-            document.querySelectorAll('.meatball-dropdown.show').forEach(d => {
-                if (d !== dropdown) {
-                    d.classList.remove('show');
-                    d.closest('.meatball-menu').classList.remove('active');
+            const wasOpen = dropdown.classList.contains('show');
+
+            closeAllMeatballMenus();
+
+            if (!wasOpen) {
+                dropdown.classList.add('show', 'is-fixed');
+                menu.classList.add('active');
+
+                const btnRect = meatBtn.getBoundingClientRect();
+                const ddWidth = dropdown.offsetWidth || 190;
+                const ddHeight = dropdown.offsetHeight || 160;
+                const pad = 12;
+
+                let left = btnRect.right - ddWidth;
+                if (left < pad) left = pad;
+                if (left + ddWidth > window.innerWidth - pad) {
+                    left = Math.max(pad, window.innerWidth - ddWidth - pad);
                 }
-            });
-            
-            dropdown.classList.toggle('show');
-            menu.classList.toggle('active');
+
+                let top = btnRect.bottom + 6;
+                if (top + ddHeight > window.innerHeight - pad && btnRect.top - ddHeight - 6 >= pad) {
+                    top = btnRect.top - ddHeight - 6;
+                } else if (top + ddHeight > window.innerHeight - pad) {
+                    top = Math.max(pad, window.innerHeight - ddHeight - pad);
+                }
+
+                dropdown.style.left = `${Math.round(left)}px`;
+                dropdown.style.top  = `${Math.round(top)}px`;
+            }
             return;
         }
         
         // Close dropdowns if click is outside
         if (!e.target.closest('.meatball-dropdown')) {
-            document.querySelectorAll('.meatball-dropdown.show').forEach(d => {
-                d.classList.remove('show');
-                d.closest('.meatball-menu').classList.remove('active');
-            });
+            closeAllMeatballMenus();
         }
 
         // Inline Confirm Buttons
@@ -706,49 +1117,36 @@ function revertConfirmButton(btn) {
                 
                 confirmBtn.dataset.confirmTimer = timer;
             } else {
-                // Second click - proceed with form submission or default
+                // Second click - ejecutar envío único sin doble submit
+                e.preventDefault();
+                e.stopPropagation();
                 const timer = confirmBtn.dataset.confirmTimer;
                 if (timer) clearTimeout(timer);
-                
-                // Forzar el envío si es un botón type="submit"
-                if (confirmBtn.type === 'submit') {
-                    const form = confirmBtn.closest('form');
-                    if (form) {
+                revertConfirmButton(confirmBtn);
+
+                const form = confirmBtn.closest('form');
+                if (form) {
+                    if (form.hasAttribute('data-no-turbo')) {
                         clearTurboCache();
                         try { sessionStorage.setItem('myb_invalidate_turbo', '1'); } catch {}
                         startProgress();
                         form.submit();
+                    } else {
+                        submitFormTurbo(form);
                     }
                 }
             }
         }
     });
-})();
-</script>
 
-@if(session('success'))
-    <script>document.addEventListener('DOMContentLoaded', () => showToast(@json(session('success')), 'success'));</script>
-@endif
-@if(session('ok'))
-    <script>document.addEventListener('DOMContentLoaded', () => showToast(@json(session('ok')), 'success'));</script>
-@endif
-@if(session('error'))
-    <script>document.addEventListener('DOMContentLoaded', () => showToast(@json(session('error')), 'danger'));</script>
-@endif
-@if(session('info'))
-    <script>document.addEventListener('DOMContentLoaded', () => showToast(@json(session('info')), 'info'));</script>
-@endif
-@if(session('warning'))
-    <script>document.addEventListener('DOMContentLoaded', () => showToast(@json(session('warning')), 'warning'));</script>
-@endif
-@if($errors->any())
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            @foreach($errors->all() as $error)
-                showToast(@json($error), 'danger');
-            @endforeach
-        });
-    </script>
-@endif
+    // Procesar mensajes flash en la carga inicial
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => window.consumeMybFlashes(), { once: true });
+    } else {
+        window.consumeMybFlashes();
+    }
+})();
+}
+</script>
 </body>
 </html>

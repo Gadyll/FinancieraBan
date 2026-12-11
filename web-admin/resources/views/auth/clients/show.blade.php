@@ -38,6 +38,19 @@
 .cy-badge { width:26px; height:26px; border-radius:50%; background:rgba(26,111,207,.12); color:var(--blue); display:inline-flex; align-items:center; justify-content:center; font-size:.72rem; font-weight:900; }
 .loan-num { font-weight:800; font-size:.88rem; font-family:'Courier New',monospace; color:var(--blue); }
 .no-loan-msg { text-align:center; padding:2.5rem 1.5rem; color:var(--muted); font-weight:600; font-size:.95rem; }
+@media(max-width:600px){
+    .profile-hero { padding:1.2rem 1.1rem; gap:1rem; flex-wrap:wrap; border-radius:14px; }
+    .profile-avatar { width:54px; height:54px; font-size:1.5rem; }
+    .profile-name { font-size:1.28rem; word-break:break-word; }
+    .profile-chip { font-size:.75rem; padding:.22rem .65rem; }
+}
+@media(max-width:480px){
+    .kv { grid-template-columns:1fr; gap:.15rem; }
+    .kv .k { font-size:.74rem; text-transform:uppercase; letter-spacing:.05em; margin-top:.45rem; }
+    .kv .k:first-child { margin-top:0; }
+    .kv .v { padding-bottom:.4rem; border-bottom:1px dashed rgba(26,111,207,.09); }
+    .kv .v:last-child { border-bottom:0; padding-bottom:0; }
+}
 </style>
 @endpush
 
@@ -84,6 +97,9 @@
     $overdue    = (int)($activeSummary['overdue_count']           ?? 0);
     $paidPct    = $totalAmt>0 ? min(100,round(($totalPaid/$totalAmt)*100,1)) : 0;
     $freqLbl    = match($activeLoan['frequency']??''){ 'WEEKLY'=>'Semanal','BIWEEKLY'=>'Quincenal','MONTHLY'=>'Mensual','YEARLY'=>'Anual',default=>($activeLoan['frequency']??'—') };
+    $meSession  = session('mybank_user');
+    $isAdminUser= (($meSession['role'] ?? '') === 'ADMIN');
+    $maritalOptions = $maritalOptions ?? ['SOLTERO','CASADO','UNION LIBRE','VIUDO','DIVORCIADO'];
 @endphp
 
 <div class="page-header" style="margin-bottom:1.25rem;">
@@ -97,7 +113,7 @@
         </div>
         <h1 class="page-title">Perfil del Cliente</h1>
     </div>
-    <div style="display:flex;gap:.65rem;flex-wrap:wrap;">
+    <div style="display:flex;gap:.55rem;flex-wrap:wrap;align-items:center;">
         @if($hasLoan)
             <a href="{{ route('loans.show',['loanId'=>$activeLoan['id']]) }}" class="btn btn-primary">
                 <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -109,6 +125,25 @@
                 Nuevo préstamo
             </a>
         @endif
+
+        @if($clientId)
+            <button type="button" class="btn btn-ghost" onclick="openDrawer('editProfileClientDrawer')">
+                <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                Editar cliente / aval
+            </button>
+
+            @if($isAdminUser && count($allLoans) === 0)
+                <form method="POST" action="{{ route('clients.destroy', ['clientId' => $clientId], false) }}" style="margin:0;display:inline;">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit" class="btn btn-danger btn-confirm" data-confirm-text="¿Confirmar eliminar?">
+                        <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path stroke-linecap="round" d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2"/></svg>
+                        Eliminar cliente
+                    </button>
+                </form>
+            @endif
+        @endif
+
         <a href="{{ route('clients.index') }}" class="btn btn-ghost">← Regresar</a>
     </div>
 </div>
@@ -289,5 +324,92 @@
     <div class="card-body no-loan-msg">Sin historial de préstamos registrado.</div>
     @endif
 </div>
+
+@if($clientId)
+{{-- ── DRAWER: EDITAR CLIENTE Y AVAL DIRECTAMENTE DESDE EL PERFIL ── --}}
+<div class="drawer" id="editProfileClientDrawer">
+    <div class="drawer-head">
+        <h3 class="drawer-title">✏️ Editar cliente y aval</h3>
+        <button type="button" class="drawer-close" onclick="closeDrawer('editProfileClientDrawer')">✕</button>
+    </div>
+    <form method="POST" action="{{ route('clients.update', ['clientId' => $clientId], false) }}" autocomplete="off">
+        @csrf
+        @method('PATCH')
+        <input type="hidden" name="_redirect_to" value="show">
+        <div class="drawer-body">
+            <div class="section-title" style="margin-top:0;">Datos personales</div>
+            <div class="field">
+                <label class="field-label field-required">Nombre completo</label>
+                <input class="field-input" name="full_name" value="{{ old('full_name', $client['full_name'] ?? '') }}" minlength="3" maxlength="150" required>
+            </div>
+            <div class="grid-2">
+                <div class="field">
+                    <label class="field-label field-required">Teléfono (10 dígitos)</label>
+                    <input class="field-input" name="phone" value="{{ old('phone', $client['phone'] ?? '') }}" maxlength="10" pattern="\d{10}" inputmode="numeric" required>
+                </div>
+                <div class="field">
+                    <label class="field-label field-required">Estado civil</label>
+                    <select class="field-input field-select" name="marital_status" required>
+                        @foreach($maritalOptions as $opt)
+                            <option value="{{ $opt }}" @selected(old('marital_status', $client['marital_status'] ?? '') === $opt)>{{ $opt }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
+            <div class="field">
+                <label class="field-label field-required">Dirección</label>
+                <input class="field-input" name="address" value="{{ old('address', $client['address'] ?? '') }}" minlength="3" maxlength="255" required>
+            </div>
+            <div class="grid-3">
+                <div class="field">
+                    <label class="field-label">Cónyuge</label>
+                    <input class="field-input" name="spouse_full_name" value="{{ old('spouse_full_name', $client['spouse_full_name'] ?? '') }}" maxlength="150">
+                </div>
+                <div class="field">
+                    <label class="field-label">Ocupación</label>
+                    <input class="field-input" name="occupation" value="{{ old('occupation', $client['occupation'] ?? '') }}" maxlength="100">
+                </div>
+                <div class="field">
+                    <label class="field-label">Nacimiento</label>
+                    <input class="field-input" type="date" name="birth_date" value="{{ old('birth_date', !empty($client['birth_date']) ? substr((string)$client['birth_date'], 0, 10) : '') }}" max="{{ date('Y-m-d', strtotime('-18 years')) }}">
+                </div>
+            </div>
+            <div class="field">
+                <label class="field-label">Ingreso mensual ($)</label>
+                <input class="field-input" type="number" step="0.01" min="0" name="monthly_income" value="{{ old('monthly_income', $client['monthly_income'] ?? '') }}">
+            </div>
+
+            <div class="section-title">Datos del Aval</div>
+            <div class="field">
+                <label class="field-label field-required">Nombre completo del aval</label>
+                <input class="field-input" name="guarantor_full_name" value="{{ old('guarantor_full_name', $guarantor['full_name'] ?? ($client['guarantor_full_name'] ?? '')) }}" minlength="3" maxlength="150" required>
+            </div>
+            <div class="field">
+                <label class="field-label field-required">Dirección del aval</label>
+                <input class="field-input" name="guarantor_address" value="{{ old('guarantor_address', $guarantor['address'] ?? ($client['guarantor_address'] ?? '')) }}" minlength="3" maxlength="255" required>
+            </div>
+            <div class="grid-2">
+                <div class="field">
+                    <label class="field-label field-required">Teléfono del aval (10 dígitos)</label>
+                    <input class="field-input" name="guarantor_phone" value="{{ old('guarantor_phone', $guarantor['phone'] ?? ($client['guarantor_phone'] ?? '')) }}" maxlength="10" pattern="\d{10}" inputmode="numeric" required>
+                </div>
+                <div class="field">
+                    <label class="field-label field-required">Estado civil del aval</label>
+                    <select class="field-input field-select" name="guarantor_marital_status" required>
+                        @php $curGm = old('guarantor_marital_status', $guarantor['marital_status'] ?? ($client['guarantor_marital_status'] ?? '')); @endphp
+                        @foreach($maritalOptions as $opt)
+                            <option value="{{ $opt }}" @selected($curGm === $opt)>{{ $opt }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
+        </div>
+        <div class="drawer-foot">
+            <button type="button" class="btn btn-ghost" onclick="closeDrawer('editProfileClientDrawer')">Cancelar</button>
+            <button type="submit" class="btn btn-primary">💾 Guardar cambios</button>
+        </div>
+    </form>
+</div>
+@endif
 @endsection
 
